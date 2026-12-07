@@ -207,7 +207,7 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
   }
 
   async function start() {
-    if (server) return { port: PORT, fingerprint };
+    if (server) return { address: host, port: PORT, fingerprint };
     if (!fs.existsSync(certificatePath) || !fs.existsSync(keyPath)) {
       const generated = await selfsigned.generate([{ name: 'commonName', value: os.hostname() }], {
         keySize: 2048,

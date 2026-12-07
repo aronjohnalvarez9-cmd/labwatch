@@ -38,7 +38,11 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
   let resolveAnnouncement;
   try {
     const { port, fingerprint } = await master.start();
-    const base = `https://localhost:${port}`;
+    const repeatedStart = await master.start();
+    assert.equal(repeatedStart.address, '127.0.0.1');
+    assert.equal(repeatedStart.port, port);
+    assert.equal(repeatedStart.fingerprint, fingerprint);
+    const base = `https://${repeatedStart.address}:${repeatedStart.port}`;
     await assert.rejects(
       pinnedRequest(`${base}/api/setup`, '00:00', 'POST', { username: 'admin', password: 'a sufficiently long password' }),
       /fingerprint does not match/
