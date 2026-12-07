@@ -1,0 +1,439 @@
+:root {
+  color: #172b45;
+  background: #f5f3ed;
+  --school-navy: #142b48;
+  --school-blue: #244b70;
+  --school-gold: #b38b45;
+  --school-gold-light: #eadfc5;
+  --school-paper: #fffefa;
+  --school-ink-muted: #68778a;
+  --school-border: #e4e0d5;
+}
+
+body {
+  color: #172b45;
+  background:
+    radial-gradient(ellipse at 82% 4%, rgb(226 218 197 / 35%), transparent 32rem),
+    #f5f3ed;
+}
+
+.shell {
+  max-width: 1240px;
+  padding-top: 30px;
+}
+
+.topbar {
+  position: relative;
+  gap: 17px;
+  margin-bottom: 35px;
+  padding: 0 2px 22px;
+  border-bottom: 1px solid #dcd6c8;
+}
+
+.topbar::after {
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  width: 76px;
+  height: 3px;
+  background: var(--school-gold);
+  content: "";
+}
+
+.brand-mark {
+  position: relative;
+  width: 55px;
+  height: 61px;
+  flex: 0 0 55px;
+  clip-path: polygon(0 0, 100% 0, 100% 74%, 50% 100%, 0 74%);
+  border: 0;
+  border-radius: 0;
+  background: var(--school-navy);
+  color: #f8f2e3;
+  box-shadow: none;
+  font-size: 15px;
+  letter-spacing: .04em;
+}
+
+.brand-mark::after {
+  position: absolute;
+  inset: 4px 5px 8px;
+  clip-path: polygon(0 0, 100% 0, 100% 72%, 50% 100%, 0 72%);
+  border: 1px solid var(--school-gold);
+  content: "";
+}
+
+.brand-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.school-label {
+  color: #8c6b31;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .18em;
+}
+
+.school-label span {
+  padding: 0 4px;
+  color: #c8b78f;
+}
+
+.topbar h1 {
+  margin: 0;
+  color: var(--school-navy);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -.025em;
+}
+
+.topbar p {
+  color: var(--school-ink-muted);
+  font-size: 12px;
+  letter-spacing: .015em;
+}
+
+.role-badge {
+  border: 1px solid #d9c99f;
+  border-radius: 3px;
+  background: #f2ecdc;
+  color: #745a29;
+  letter-spacing: .14em;
+}
+
+.card {
+  border-color: var(--school-border);
+  border-radius: 8px;
+  background: var(--school-paper);
+  box-shadow: 0 8px 24px rgb(34 42 48 / 5%);
+}
+
+.hero {
+  position: relative;
+  max-width: 880px;
+  margin: 48px auto;
+  overflow: hidden;
+  padding: 46px 48px;
+}
+
+.hero::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 34%;
+  height: 4px;
+  background: linear-gradient(90deg, transparent, var(--school-gold));
+  content: "";
+}
+
+.eyebrow {
+  color: #94733b;
+  font-size: 9px;
+  letter-spacing: .2em;
+}
+
+.hero h2,
+.form-card h2,
+.slave-card h2,
+.dashboard-heading h2 {
+  color: var(--school-navy);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -.025em;
+}
+
+.hero > p,
+.form-card > p,
+.slave-card > p,
+.dashboard-heading p {
+  color: var(--school-ink-muted);
+}
+
+.choice-grid {
+  gap: 18px;
+  margin-top: 34px;
+}
+
+.choice-card {
+  position: relative;
+  min-height: 184px;
+  border-color: #dfdbd0;
+  border-radius: 7px;
+  padding: 24px;
+  background: #fffefa;
+}
+
+.choice-card:hover {
+  transform: translateY(-2px);
+  border-color: #b9a475;
+  box-shadow: 0 8px 22px rgb(42 52 62 / 8%);
+}
+
+.choice-card:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid rgb(179 139 69 / 45%);
+  outline-offset: 3px;
+}
+
+.choice-icon {
+  width: 38px;
+  height: 38px;
+  border: 1px solid #e0d4b8;
+  border-radius: 50%;
+  background: #f5f0e4;
+  color: var(--school-navy);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.choice-card strong {
+  color: var(--school-navy);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 16px;
+}
+
+.choice-card small {
+  color: var(--school-ink-muted);
+}
+
+.choice-link {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 16px;
+  color: #8b6a30;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .16em;
+}
+
+.choice-link span {
+  color: var(--school-navy);
+  font-size: 16px;
+}
+
+.form-card,
+.slave-card {
+  border-radius: 8px;
+}
+
+.form-card input,
+.form-card textarea,
+textarea {
+  border-color: #dcd8ce;
+  border-radius: 5px;
+  background: #fffefa;
+}
+
+.form-card input:focus,
+.form-card textarea:focus,
+input:focus,
+textarea:focus {
+  border-color: #a68a54;
+  box-shadow: 0 0 0 3px rgb(179 139 69 / 15%);
+}
+
+.primary,
+.secondary,
+.icon-button {
+  border-radius: 5px;
+  transition: background-color .15s ease, border-color .15s ease, transform .15s ease;
+}
+
+.primary {
+  background: var(--school-navy);
+  color: #fffefa;
+}
+
+.primary:hover {
+  background: #203d60;
+}
+
+.secondary {
+  border: 1px solid #d8caa9;
+  background: #f4efe3;
+  color: #6f5629;
+}
+
+.secondary:hover {
+  background: #ebe2cd;
+}
+
+.back-button {
+  color: #74694f;
+}
+
+.dashboard-heading {
+  padding: 4px 2px 14px;
+}
+
+.startup-toggle {
+  color: #5e6b7b;
+}
+
+.startup-toggle input {
+  accent-color: var(--school-navy);
+}
+
+.info-card {
+  border-color: #e7deca;
+  border-radius: 7px;
+  background: #f5f0e4;
+}
+
+.info-icon {
+  background: #e8ddc4;
+  color: #775d2f;
+}
+
+.info-card p {
+  color: #6c6d68;
+}
+
+.recovery-settings,
+.connection-card,
+.device-card,
+.actions-card {
+  border-radius: 7px;
+}
+
+.connection-card {
+  background: #fffefa;
+}
+
+.connection-card .eyebrow {
+  color: #8a7959;
+}
+
+.connection-card code,
+.device-info strong,
+.section-heading h3,
+.actions-card h3 {
+  color: var(--school-navy);
+}
+
+.dashboard-grid {
+  gap: 18px;
+}
+
+.device-row {
+  border-color: #eeece5;
+}
+
+.device-icon {
+  border-radius: 6px;
+  background: #f1eee6;
+  color: #6c6c64;
+}
+
+.dot.online,
+.connection-status.connected .status-dot {
+  background: #39805f;
+  box-shadow: 0 0 0 3px rgb(57 128 95 / 13%);
+}
+
+.pairing-result,
+.recovery-code-block,
+.recovery-code-result {
+  border: 1px solid #e8e1d2;
+  border-radius: 5px;
+  background: #f7f4ec;
+}
+
+.pairing-result strong,
+.recovery-code-block code,
+.recovery-code-result code {
+  color: #274566;
+}
+
+.announcement-display {
+  border-color: #e3d8bd;
+  border-radius: 6px;
+  background: #f7f3e8;
+}
+
+.announcement-display strong {
+  color: #87682f;
+}
+
+.text-button {
+  color: #765d31;
+}
+
+.text-button:hover {
+  color: var(--school-navy);
+  text-decoration: underline;
+}
+
+footer {
+  padding-top: 26px;
+  color: #8a877e;
+  font-size: 9px;
+  letter-spacing: .045em;
+}
+
+@media (max-width: 850px) {
+  .shell {
+    padding: 22px;
+  }
+
+  .hero {
+    margin: 22px auto;
+    padding: 30px;
+  }
+
+  .choice-card {
+    min-height: 170px;
+    padding: 19px;
+  }
+}
+
+@media (max-width: 600px) {
+  body {
+    min-width: 360px;
+  }
+
+  .shell {
+    padding: 18px 15px;
+  }
+
+  .topbar {
+    gap: 12px;
+  }
+
+  .brand-mark {
+    width: 48px;
+    height: 54px;
+    flex-basis: 48px;
+  }
+
+  .topbar h1 {
+    font-size: 20px;
+  }
+
+  .role-badge {
+    padding: 7px;
+    font-size: 8px;
+  }
+
+  .choice-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .choice-card {
+    min-height: 155px;
+  }
+
+  .dashboard-heading,
+  .recovery-settings-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

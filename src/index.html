@@ -7,22 +7,27 @@
     <title>HCC Remote</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="recovery.css">
+    <link rel="stylesheet" href="school-theme.css">
   </head>
   <body>
     <div class="shell">
       <header class="topbar">
-        <div class="brand-mark">H</div>
-        <div><h1>HCC Remote</h1><p>Computer lab dashboard</p></div>
+        <div class="brand-mark" aria-label="HCC campus crest"><span>HCC</span></div>
+        <div class="brand-copy">
+          <div class="school-label">HCC <span>•</span> CAMPUS TECHNOLOGY</div>
+          <h1>HCC Remote</h1>
+          <p>Computer laboratory services</p>
+        </div>
         <span id="role-badge" class="role-badge">SETUP</span>
       </header>
       <main id="app">
         <section id="welcome" class="card hero hidden">
-          <div class="eyebrow">WELCOME</div>
-          <h2>Choose this computer’s role</h2>
-          <p>Set up one master computer, then enroll each lab PC as a slave.</p>
+          <div class="eyebrow">COMPUTER LABORATORY</div>
+          <h2>Welcome to your lab network</h2>
+          <p>Connect campus computers through one secure, locally managed dashboard.</p>
           <div class="choice-grid">
-            <button id="choose-master" class="choice-card" type="button"><span class="choice-icon">⌂</span><strong>Master computer</strong><small>Manage lab PCs on this local network</small></button>
-            <button id="choose-slave" class="choice-card" type="button"><span class="choice-icon">▣</span><strong>Lab computer</strong><small>Enroll this PC with your master</small></button>
+            <button id="choose-master" class="choice-card" type="button"><span class="choice-icon">M</span><strong>Set up the lab master</strong><small>Manage enrolled campus computers and announcements</small><span class="choice-link">MASTER STATION <span aria-hidden="true">→</span></span></button>
+            <button id="choose-slave" class="choice-card" type="button"><span class="choice-icon">C</span><strong>Connect a lab computer</strong><small>Enroll this computer with your campus master</small><span class="choice-link">LAB COMPUTER <span aria-hidden="true">→</span></span></button>
           </div>
         </section>
 
@@ -88,7 +93,7 @@
 
         <section id="master-dashboard" class="hidden">
           <div class="dashboard-heading">
-            <div><div class="eyebrow">YOUR COMPUTER LAB</div><h2>Lab overview</h2><p>Manage enrolled PCs on your local network.</p></div>
+            <div><div class="eyebrow">CAMPUS NETWORK</div><h2>Lab overview</h2><p>Your connected learning environment at a glance.</p></div>
             <label class="startup-toggle"><input id="master-startup" type="checkbox"><span>Open at login</span></label>
           </div>
           <div class="info-card"><div class="info-icon">i</div><div><strong>Master server is running on this computer</strong><p>Share the address and certificate fingerprint below with lab PCs. Keep the master on and connected to the same network.</p></div></div>
@@ -97,7 +102,7 @@
             <div id="dashboard-recovery-code" class="recovery-code-result hidden"><code id="dashboard-recovery-code-value"></code><small>Save this now. Generating another code invalidates this one.</small><button id="confirm-dashboard-recovery-code" class="secondary" type="button">I’ve saved it</button></div>
           </section>
           <section class="card connection-card">
-            <div><span class="eyebrow">MASTER ADDRESS</span><strong id="master-address"></strong></div>
+            <div><span class="eyebrow">MASTER STATION</span><strong id="master-address"></strong></div>
             <div><span class="eyebrow">CERTIFICATE FINGERPRINT · SHA-256</span><code id="master-fingerprint"></code></div>
             <button id="copy-connection" class="secondary" type="button">Copy details</button>
           </section>
@@ -107,7 +112,7 @@
               <div id="device-list" class="device-list"></div>
             </section>
             <section class="card actions-card">
-              <h3>Enroll a computer</h3>
+              <h3>Connect a computer</h3>
               <p>Generate a single-use pairing code. It expires in 5 minutes.</p>
               <button id="generate-code" class="primary" type="button">Generate pairing code</button>
               <div id="pairing-result" class="pairing-result hidden"></div>
