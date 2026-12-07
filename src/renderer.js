@@ -1,4 +1,4 @@
-const sections = ['welcome', 'master-setup', 'master-login', 'slave-setup', 'master-dashboard', 'slave-dashboard'];
+const sections = ['welcome', 'master-setup', 'recovery-setup', 'master-login', 'master-recovery', 'slave-setup', 'master-dashboard', 'slave-dashboard'];
 const $ = (id) => document.getElementById(id);
 let state;
 let masterToken;
@@ -87,6 +87,24 @@ function setRoleBadge(role) {
   $('role-badge').textContent = role ? role.toUpperCase() : 'SETUP';
 }
 
+function updateRecoveryStatus() {
+  $('recovery-status').textContent = state.hasRecoveryCode
+    ? 'A recovery code is configured. You can generate a replacement while signed in.'
+    : 'No recovery code is configured. Generate one now and save it somewhere safe.';
+  $('generate-recovery-code').textContent = state.hasRecoveryCode
+    ? 'Generate new recovery code'
+    : 'Generate recovery code';
+}
+
+async function copyRecoveryCode(elementId) {
+  try {
+    await navigator.clipboard.writeText($(elementId).textContent);
+    toast('Recovery code copied.');
+  } catch {
+    toast('Copy the recovery code manually and store it somewhere safe.', true);
+  }
+}
+
 rememberButtonLabels();
 
 for (const button of document.querySelectorAll('[data-back]')) {
@@ -101,15 +119,55 @@ $('master-setup-form').addEventListener('submit', async (event) => {
   const form = event.currentTarget;
   setBusy(form, true);
   try {
-    await window.hcc.setupMaster(formValues(form));
-    toast('Master account created. Sign in to continue.');
+    const result = await window.hcc.setupMaster(formValues(form));
     const next = await window.hcc.getState();
     state = next;
+    $('setup-recovery-code').textContent = result.recoveryCode;
     setRoleBadge('MASTER');
     $('master-address').textContent = `${next.address}:${next.port}`;
     $('master-fingerprint').textContent = next.fingerprint;
     $('master-startup').checked = next.autoStart;
+    $('master-login-form').querySelector('[name="username"]').value = form.elements.username.value;
+    show('recovery-setup');
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    setBusy(form, false);
+  }
+});
+
+$('copy-setup-recovery-code').addEventListener('click', () => copyRecoveryCode('setup-recovery-code'));
+$('confirm-recovery-code').addEventListener('click', () => {
+  $('setup-recovery-code').textContent = '';
+  show('master-login');
+  toast('Recovery code saved. Sign in to continue.');
+});
+$('open-recovery').addEventListener('click', () => {
+  $('master-recovery-form').querySelector('[name="username"]').value =
+    $('master-login-form').querySelector('[name="username"]').value;
+  show('master-recovery');
+});
+$('back-to-login').addEventListener('click', () => show('master-login'));
+
+$('master-recovery-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const values = formValues(form);
+  if (values.newPassword !== values.confirmPassword) {
+    toast('The new passwords do not match.', true);
+    return;
+  }
+  setBusy(form, true);
+  try {
+    await window.hcc.recoverMaster({
+      username: values.username,
+      recoveryCode: values.recoveryCode,
+      newPassword: values.newPassword
+    });
+    $('master-login-form').querySelector('[name="username"]').value = values.username;
+    form.reset();
     show('master-login');
+    toast('Password reset. Your recovery code has been used; sign in with your new password.');
   } catch (error) {
     toast(error.message, true);
   } finally {
@@ -127,6 +185,7 @@ $('master-login-form').addEventListener('submit', async (event) => {
     $('master-address').textContent = `${state.address}:${state.port}`;
     $('master-fingerprint').textContent = state.fingerprint;
     $('master-startup').checked = state.autoStart;
+    updateRecoveryStatus();
     show('master-dashboard');
     await refreshDevices();
   } catch (error) {
@@ -135,6 +194,23 @@ $('master-login-form').addEventListener('submit', async (event) => {
     setBusy(form, false);
   }
 });
+
+$('generate-recovery-code').addEventListener('click', async () => {
+  try {
+    const result = await window.hcc.generateRecoveryCode(masterToken);
+    $('dashboard-recovery-code-value').textContent = result.recoveryCode;
+    $('dashboard-recovery-code').classList.remove('hidden');
+    state.hasRecoveryCode = true;
+    updateRecoveryStatus();
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+$('confirm-dashboard-recovery-code').addEventListener('click', () => {
+  $('dashboard-recovery-code-value').textContent = '';
+  $('dashboard-recovery-code').classList.add('hidden');
+});
+$('dashboard-recovery-code').querySelector('code').addEventListener('click', () => copyRecoveryCode('dashboard-recovery-code-value'));
 
 $('slave-setup-form').addEventListener('submit', async (event) => {
   event.preventDefault();

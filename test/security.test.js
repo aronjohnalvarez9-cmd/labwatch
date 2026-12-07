@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { hashPassword, verifyPassword, sameFingerprint } = require('../src/security');
+const { hashPassword, verifyPassword, sha256, verifySha256, sameFingerprint } = require('../src/security');
 const { normalizeBaseUrl, pinnedRequest, connect } = require('../src/device-client');
 const { createMasterServer } = require('../src/master-server');
 
@@ -12,6 +12,14 @@ test('master password hashes verify without storing the password', () => {
   assert.notEqual(credentials.hash, 'a sufficiently long password');
   assert.equal(verifyPassword('a sufficiently long password', credentials), true);
   assert.equal(verifyPassword('incorrect password', credentials), false);
+});
+
+test('recovery code hashes are checked without timing-sensitive string comparison', () => {
+  const hash = sha256('A1B2C3');
+  assert.equal(verifySha256('A1B2C3', hash), true);
+  assert.equal(verifySha256('A1B2C4', hash), false);
+  assert.equal(verifySha256(undefined, hash), false);
+  assert.equal(verifySha256('A1B2C3', 'invalid'), false);
 });
 
 test('certificate fingerprint comparison ignores colon and letter casing', () => {
@@ -51,14 +59,32 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
       pinnedRequest(`${base}/api/setup`, fingerprint, 'POST', { username: 'ab', password: 'short' }),
       /12–200 character password/
     );
-    await pinnedRequest(`${base}/api/setup`, fingerprint, 'POST', {
+    const setup = await pinnedRequest(`${base}/api/setup`, fingerprint, 'POST', {
       username: 'lab-admin',
       password: 'a sufficiently long password'
     });
+    assert.match(setup.recoveryCode, /^[A-F0-9]{32}$/);
+    const persistedAdmin = JSON.parse(fs.readFileSync(path.join(directory, 'master.json'), 'utf8')).admin;
+    assert.equal(persistedAdmin.recoveryHash, sha256(setup.recoveryCode));
+    assert.equal(JSON.stringify(persistedAdmin).includes(setup.recoveryCode), false);
     const login = await pinnedRequest(`${base}/api/login`, fingerprint, 'POST', {
       username: 'lab-admin',
       password: 'a sufficiently long password'
     });
+    await assert.rejects(
+      pinnedRequest(`${base}/api/recovery-codes`, fingerprint, 'POST', {}, 'invalid-session'),
+      /Sign in again/
+    );
+    const rotatedRecovery = await pinnedRequest(`${base}/api/recovery-codes`, fingerprint, 'POST', {}, login.token);
+    assert.notEqual(rotatedRecovery.recoveryCode, setup.recoveryCode);
+    await assert.rejects(
+      pinnedRequest(`${base}/api/recover`, fingerprint, 'POST', {
+        username: 'lab-admin',
+        recoveryCode: setup.recoveryCode,
+        newPassword: 'a new sufficiently long password'
+      }),
+      /invalid/
+    );
     const pairing = await pinnedRequest(`${base}/api/pairing-codes`, fingerprint, 'POST', {}, login.token);
     const device = await pinnedRequest(`${base}/api/enroll`, fingerprint, 'POST', {
       code: pairing.code,
@@ -124,8 +150,84 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
       pinnedRequest(`${base}/api/devices`, fingerprint, 'GET'),
       /Sign in again/
     );
+    await pinnedRequest(`${base}/api/recover`, fingerprint, 'POST', {
+      username: 'lab-admin',
+      recoveryCode: rotatedRecovery.recoveryCode.match(/.{1,8}/g).join('-'),
+      newPassword: 'a new sufficiently long password'
+    });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(directory, 'master.json'), 'utf8')).admin.recoveryHash, null);
+    await assert.rejects(
+      pinnedRequest(`${base}/api/recover`, fingerprint, 'POST', {
+        username: 'lab-admin',
+        recoveryCode: rotatedRecovery.recoveryCode,
+        newPassword: 'another sufficiently long password'
+      }),
+      /invalid/
+    );
+    await assert.rejects(
+      pinnedRequest(`${base}/api/login`, fingerprint, 'POST', {
+        username: 'lab-admin',
+        password: 'a sufficiently long password'
+      }),
+      /Incorrect username or password/
+    );
+    const recoveredLogin = await pinnedRequest(`${base}/api/login`, fingerprint, 'POST', {
+      username: 'lab-admin',
+      password: 'a new sufficiently long password'
+    });
+    await assert.rejects(
+      pinnedRequest(`${base}/api/devices`, fingerprint, 'GET', undefined, login.token),
+      /Sign in again/
+    );
+    assert.ok(recoveredLogin.token);
   } finally {
     if (stopDevice) stopDevice();
+    await master.stop();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('existing master accounts can create a recovery code after signing in', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'hcc-remote-legacy-'));
+  const dataPath = path.join(directory, 'master.json');
+  fs.writeFileSync(dataPath, JSON.stringify({
+    admin: { username: 'existing-admin', ...hashPassword('an existing long password') },
+    devices: [],
+    pairingCodes: []
+  }));
+  const master = createMasterServer({
+    dataPath,
+    certificatePath: path.join(directory, 'master-cert.pem'),
+    keyPath: path.join(directory, 'master-key.pem')
+  });
+  try {
+    const { address, port, fingerprint } = await master.start();
+    const base = `https://${address}:${port}`;
+    assert.equal(master.hasRecoveryCode(), false);
+    const login = await pinnedRequest(`${base}/api/login`, fingerprint, 'POST', {
+      username: 'existing-admin',
+      password: 'an existing long password'
+    });
+    const { recoveryCode } = await pinnedRequest(
+      `${base}/api/recovery-codes`,
+      fingerprint,
+      'POST',
+      {},
+      login.token
+    );
+    assert.equal(master.hasRecoveryCode(), true);
+    assert.equal(JSON.stringify(JSON.parse(fs.readFileSync(dataPath, 'utf8'))).includes(recoveryCode), false);
+    await pinnedRequest(`${base}/api/recover`, fingerprint, 'POST', {
+      username: 'existing-admin',
+      recoveryCode,
+      newPassword: 'a replacement long password'
+    });
+    assert.equal(master.hasRecoveryCode(), false);
+    await pinnedRequest(`${base}/api/login`, fingerprint, 'POST', {
+      username: 'existing-admin',
+      password: 'a replacement long password'
+    });
+  } finally {
     await master.stop();
     fs.rmSync(directory, { recursive: true, force: true });
   }

@@ -102,6 +102,7 @@ ipcMain.handle('get-state', async () => {
     return {
       role: 'master',
       configured: masterServer.isConfigured(),
+      hasRecoveryCode: masterServer.hasRecoveryCode(),
       port: master.port,
       fingerprint: master.fingerprint,
       address: master.address,
@@ -139,6 +140,16 @@ ipcMain.handle('setup-master', async (_event, input) => {
 ipcMain.handle('login-master', async (_event, input) => {
   const server = await startMaster();
   return pinnedRequest(masterEndpoint(server, '/api/login'), server.fingerprint, 'POST', input);
+});
+
+ipcMain.handle('recover-master', async (_event, input) => {
+  const server = await startMaster();
+  return pinnedRequest(masterEndpoint(server, '/api/recover'), server.fingerprint, 'POST', input);
+});
+
+ipcMain.handle('generate-recovery-code', async (_event, token) => {
+  const server = await startMaster();
+  return pinnedRequest(masterEndpoint(server, '/api/recovery-codes'), server.fingerprint, 'POST', {}, token);
 });
 
 ipcMain.handle('master-devices', async (_event, token) => {

@@ -6,6 +6,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none';">
     <title>HCC Remote</title>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="recovery.css">
   </head>
   <body>
     <div class="shell">
@@ -37,6 +38,14 @@
           </form>
         </section>
 
+        <section id="recovery-setup" class="card form-card hidden">
+          <div class="eyebrow">SAVE THIS CODE NOW</div>
+          <h2>Master account recovery code</h2>
+          <p>This code is shown only once. Store it somewhere safe and separate from your password. Anyone with this code can reset the master password.</p>
+          <div class="recovery-code-block"><code id="setup-recovery-code"></code><button id="copy-setup-recovery-code" class="secondary" type="button">Copy code</button></div>
+          <button id="confirm-recovery-code" class="primary full-width" type="button">I’ve saved my recovery code</button>
+        </section>
+
         <section id="master-login" class="card form-card hidden">
           <div class="eyebrow">MASTER ACCOUNT</div>
           <h2>Sign in to HCC Remote</h2>
@@ -45,6 +54,21 @@
             <label>Username<input name="username" autocomplete="username" required></label>
             <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
             <button class="primary" type="submit">Sign in</button>
+          </form>
+          <button id="open-recovery" class="text-button" type="button">Forgot password? Recover account</button>
+        </section>
+
+        <section id="master-recovery" class="card form-card hidden">
+          <button id="back-to-login" class="back-button" type="button">← Back to sign in</button>
+          <div class="eyebrow">ACCOUNT RECOVERY</div>
+          <h2>Reset your master password</h2>
+          <p>Enter your username and saved recovery code to set a new password. The recovery code can only be used once.</p>
+          <form id="master-recovery-form">
+            <label>Username<input name="username" autocomplete="username" required></label>
+            <label>Recovery code<input name="recoveryCode" autocomplete="off" spellcheck="false" required></label>
+            <label>New password<input name="newPassword" type="password" minlength="12" maxlength="200" autocomplete="new-password" required><small>Use at least 12 characters.</small></label>
+            <label>Confirm new password<input name="confirmPassword" type="password" minlength="12" maxlength="200" autocomplete="new-password" required></label>
+            <button class="primary" type="submit">Reset password</button>
           </form>
         </section>
 
@@ -68,6 +92,10 @@
             <label class="startup-toggle"><input id="master-startup" type="checkbox"><span>Open at login</span></label>
           </div>
           <div class="info-card"><div class="info-icon">i</div><div><strong>Master server is running on this computer</strong><p>Share the address and certificate fingerprint below with lab PCs. Keep the master on and connected to the same network.</p></div></div>
+          <section class="card recovery-settings">
+            <div class="recovery-settings-heading"><div><div class="eyebrow">ACCOUNT RECOVERY</div><h3>Recovery code</h3><p id="recovery-status" class="muted"></p></div><button id="generate-recovery-code" class="secondary" type="button">Generate recovery code</button></div>
+            <div id="dashboard-recovery-code" class="recovery-code-result hidden"><code id="dashboard-recovery-code-value"></code><small>Save this now. Generating another code invalidates this one.</small><button id="confirm-dashboard-recovery-code" class="secondary" type="button">I’ve saved it</button></div>
+          </section>
           <section class="card connection-card">
             <div><span class="eyebrow">MASTER ADDRESS</span><strong id="master-address"></strong></div>
             <div><span class="eyebrow">CERTIFICATE FINGERPRINT · SHA-256</span><code id="master-fingerprint"></code></div>

@@ -20,7 +20,7 @@ The resulting installers will appear as assets on that GitHub release. Windows S
 ## Setup
 
 1. Install HCC Remote on a computer that will stay powered on and connected to the lab LAN.
-2. Open it, choose **Master computer**, and create the administrator account. Use a unique password of at least 12 characters.
+2. Open it, choose **Master computer**, and create the administrator account. Use a unique password of at least 12 characters. Save the one-time recovery code shown after setup somewhere secure and separate from your password.
 3. Keep the master app open. HCC Remote binds its server to a detected private LAN IPv4 address on port **45821**. Allow inbound TCP traffic on that port in the master computer’s firewall for the private lab network only.
 4. Share the master address and SHA-256 certificate fingerprint shown in the app with the lab administrator. Verify the fingerprint through a trusted channel before entering it on a slave.
 5. On the master, sign in and generate a one-time pairing code. It expires after five minutes and can enroll only one computer.
@@ -29,6 +29,8 @@ The resulting installers will appear as assets on that GitHub release. Windows S
 The master starts when its user signs in so enrolled lab computers can reconnect. Each enrolled computer also opens the visible app at user sign-in by default. Both startup settings are configurable in the app. No account or password is shared with lab computers; each enrollment has its own revocable device credential, stored using the operating system’s secure storage.
 
 The master and slave PCs must be able to reach each other on the same local network. The master address displayed in the app is its detected private IPv4 address. If the computer has multiple network adapters, verify that it is the address reachable from the lab PCs. The connection uses a TLS heartbeat every 20 seconds and retries with backoff (up to 30 seconds) after a disconnect; the dashboard refreshes device status every 15 seconds.
+
+If you forget the master password, choose **Forgot password? Recover account** on the sign-in screen and use the recovery code to set a new password. The code works once; recovery invalidates existing sessions. While signed in, you can generate a replacement code from **Account recovery**. Generating a replacement immediately invalidates the previous code. The app stores only a hash of the code. Keep the code private: anyone with it can reset the master password.
 
 ## Development
 

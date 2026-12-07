@@ -4,7 +4,7 @@ const https = require('node:https');
 const os = require('node:os');
 const selfsigned = require('selfsigned');
 const { WebSocket, WebSocketServer } = require('ws');
-const { hashPassword, verifyPassword, sha256 } = require('./security');
+const { hashPassword, verifyPassword, sha256, verifySha256 } = require('./security');
 const { readJson, writeJson } = require('./store');
 
 const PORT = 45821;
@@ -113,9 +113,10 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
         if (!/^[a-zA-Z0-9._-]{3,32}$/.test(username) || password.length < 12 || password.length > 200) {
           return sendJson(response, 400, { error: 'Use a 3–32 character username and a 12–200 character password.' });
         }
-        database.admin = { username, ...hashPassword(password) };
+        const recoveryCode = crypto.randomBytes(16).toString('hex').toUpperCase();
+        database.admin = { username, ...hashPassword(password), recoveryHash: sha256(recoveryCode) };
         persist();
-        return sendJson(response, 201, { ok: true });
+        return sendJson(response, 201, { ok: true, recoveryCode });
       }
 
       if (request.method === 'POST' && url.pathname === '/api/login') {
@@ -133,6 +134,42 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
         const token = crypto.randomBytes(32).toString('hex');
         sessions.set(token, Date.now() + SESSION_TTL_MS);
         return sendJson(response, 200, { token, username: database.admin.username });
+      }
+
+      if (request.method === 'POST' && url.pathname === '/api/recover') {
+        if (rateLimited(ip)) return sendJson(response, 429, { error: 'Too many recovery attempts. Try again in 10 minutes.' });
+        const body = await readBody(request);
+        const username = typeof body.username === 'string' ? body.username.trim() : '';
+        const recoveryCode = typeof body.recoveryCode === 'string'
+          ? body.recoveryCode.replace(/[\s-]/g, '').toUpperCase()
+          : '';
+        const password = typeof body.newPassword === 'string' ? body.newPassword : '';
+        if (password.length < 12 || password.length > 200) {
+          return sendJson(response, 400, { error: 'New password must be 12–200 characters.' });
+        }
+        if (!database.admin ||
+          username !== database.admin.username ||
+          !verifySha256(recoveryCode, database.admin.recoveryHash)) {
+          recordFailure(ip);
+          return sendJson(response, 401, { error: 'Username or recovery code is invalid.' });
+        }
+        database.admin = {
+          username: database.admin.username,
+          ...hashPassword(password),
+          recoveryHash: null
+        };
+        sessions.clear();
+        failureWindows.delete(ip);
+        persist();
+        return sendJson(response, 200, { ok: true });
+      }
+
+      if (request.method === 'POST' && url.pathname === '/api/recovery-codes') {
+        if (!getAdminSession(request)) return sendJson(response, 401, { error: 'Sign in again to continue.' });
+        const recoveryCode = crypto.randomBytes(16).toString('hex').toUpperCase();
+        database.admin.recoveryHash = sha256(recoveryCode);
+        persist();
+        return sendJson(response, 201, { recoveryCode });
       }
 
       if (request.method === 'POST' && url.pathname === '/api/enroll') {
@@ -316,6 +353,7 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
     stop,
     getDevices: publicDevices,
     isConfigured: () => Boolean(database.admin),
+    hasRecoveryCode: () => Boolean(database.admin && database.admin.recoveryHash),
     getFingerprint: () => fingerprint,
     getPort: () => PORT
   };
