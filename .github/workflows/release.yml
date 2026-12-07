@@ -52,4 +52,4 @@ jobs:
       - name: Create release and attach installers
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "${GITHUB_REF_NAME}" release/* --generate-notes
+        run: gh release create --repo "${GITHUB_REPOSITORY}" "${GITHUB_REF_NAME}" release/* --generate-notes
