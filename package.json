@@ -1,0 +1,50 @@
+{
+  "name": "hcc-remote",
+  "version": "1.0.0",
+  "description": "A transparent LAN dashboard for computer labs",
+  "main": "src/main.js",
+  "author": "HCC Remote",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "build:win": "electron-builder --win nsis",
+    "build:mac": "electron-builder --mac dmg --universal",
+    "build": "electron-builder"
+  },
+  "dependencies": {
+    "selfsigned": "^3.0.1",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "26.18.1"
+  },
+  "overrides": {
+    "tar": "^8.1.4"
+  },
+  "build": {
+    "appId": "com.hcc.remote",
+    "productName": "HCC Remote",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.utilities"
+    }
+  }
+}

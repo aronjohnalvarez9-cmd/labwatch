@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none';">
+    <title>HCC Remote</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand-mark">H</div>
+        <div><h1>HCC Remote</h1><p>Computer lab dashboard</p></div>
+        <span id="role-badge" class="role-badge">SETUP</span>
+      </header>
+      <main id="app">
+        <section id="welcome" class="card hero hidden">
+          <div class="eyebrow">WELCOME</div>
+          <h2>Choose this computer’s role</h2>
+          <p>Set up one master computer, then enroll each lab PC as a slave.</p>
+          <div class="choice-grid">
+            <button id="choose-master" class="choice-card" type="button"><span class="choice-icon">⌂</span><strong>Master computer</strong><small>Manage lab PCs on this local network</small></button>
+            <button id="choose-slave" class="choice-card" type="button"><span class="choice-icon">▣</span><strong>Lab computer</strong><small>Enroll this PC with your master</small></button>
+          </div>
+        </section>
+
+        <section id="master-setup" class="card form-card hidden">
+          <button class="back-button" data-back type="button">← Back</button>
+          <div class="eyebrow">MASTER ACCOUNT</div>
+          <h2>Create your administrator account</h2>
+          <p>This account protects the lab dashboard on the master computer.</p>
+          <form id="master-setup-form">
+            <label>Username<input name="username" minlength="3" maxlength="32" autocomplete="username" required></label>
+            <label>Password<input name="password" type="password" minlength="12" maxlength="200" autocomplete="new-password" required><small>Use at least 12 characters.</small></label>
+            <button class="primary" type="submit">Create account</button>
+          </form>
+        </section>
+
+        <section id="master-login" class="card form-card hidden">
+          <div class="eyebrow">MASTER ACCOUNT</div>
+          <h2>Sign in to HCC Remote</h2>
+          <p>Sign in to manage enrolled computers and announcements.</p>
+          <form id="master-login-form">
+            <label>Username<input name="username" autocomplete="username" required></label>
+            <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+            <button class="primary" type="submit">Sign in</button>
+          </form>
+        </section>
+
+        <section id="slave-setup" class="card form-card hidden">
+          <button class="back-button" data-back type="button">← Back</button>
+          <div class="eyebrow">ENROLL LAB COMPUTER</div>
+          <h2>Connect to your master</h2>
+          <p>Get the master address, certificate fingerprint, and one-time code from your lab administrator.</p>
+          <form id="slave-setup-form">
+            <label>Master address<input name="address" placeholder="192.168.1.20" required></label>
+            <label>Master certificate fingerprint<input name="fingerprint" placeholder="SHA-256 fingerprint" required></label>
+            <label>One-time pairing code<input name="code" autocomplete="one-time-code" required></label>
+            <label>Computer name <span class="optional">(optional)</span><input name="name" maxlength="48" placeholder="Defaults to this PC’s name"></label>
+            <button class="primary" type="submit">Enroll this computer</button>
+          </form>
+        </section>
+
+        <section id="master-dashboard" class="hidden">
+          <div class="dashboard-heading">
+            <div><div class="eyebrow">YOUR COMPUTER LAB</div><h2>Lab overview</h2><p>Manage enrolled PCs on your local network.</p></div>
+            <label class="startup-toggle"><input id="master-startup" type="checkbox"><span>Open at login</span></label>
+          </div>
+          <div class="info-card"><div class="info-icon">i</div><div><strong>Master server is running on this computer</strong><p>Share the address and certificate fingerprint below with lab PCs. Keep the master on and connected to the same network.</p></div></div>
+          <section class="card connection-card">
+            <div><span class="eyebrow">MASTER ADDRESS</span><strong id="master-address"></strong></div>
+            <div><span class="eyebrow">CERTIFICATE FINGERPRINT · SHA-256</span><code id="master-fingerprint"></code></div>
+            <button id="copy-connection" class="secondary" type="button">Copy details</button>
+          </section>
+          <div class="dashboard-grid">
+            <section class="card device-card">
+              <div class="section-heading"><div><h3>Lab computers</h3><span id="device-count" class="muted">0 computers</span></div><button id="refresh-devices" class="icon-button" title="Refresh" type="button">↻</button></div>
+              <div id="device-list" class="device-list"></div>
+            </section>
+            <section class="card actions-card">
+              <h3>Enroll a computer</h3>
+              <p>Generate a single-use pairing code. It expires in 5 minutes.</p>
+              <button id="generate-code" class="primary" type="button">Generate pairing code</button>
+              <div id="pairing-result" class="pairing-result hidden"></div>
+              <hr>
+              <h3>Send an announcement</h3>
+              <form id="announcement-form">
+                <label class="visually-hidden" for="announcement-message">Announcement</label>
+                <textarea id="announcement-message" maxlength="500" rows="3" placeholder="Write a message for connected lab computers…" required></textarea>
+                <button class="secondary full-width" type="submit">Send to connected PCs</button>
+              </form>
+              <p id="announcement-result" class="muted"></p>
+            </section>
+          </div>
+        </section>
+
+        <section id="slave-dashboard" class="card slave-card hidden">
+          <div class="eyebrow">ENROLLED LAB COMPUTER</div>
+          <h2 id="slave-name"></h2>
+          <p>This computer automatically reconnects to its master when HCC Remote opens.</p>
+          <div id="slave-connection" class="connection-status"><span class="status-dot"></span><span>Connecting to master…</span></div>
+          <label class="startup-toggle"><input id="slave-startup" type="checkbox"><span>Open HCC Remote at login</span></label>
+          <div id="announcement-display" class="announcement-display hidden" role="status"></div>
+        </section>
+        <div id="toast" class="toast hidden" role="status"></div>
+      </main>
+      <footer>HCC Remote <span>•</span> Local network only <span>•</span> No remote desktop or command execution</footer>
+    </div>
+    <script src="renderer.js"></script>
+  </body>
+</html>
