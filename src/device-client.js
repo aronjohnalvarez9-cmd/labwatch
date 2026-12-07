@@ -46,7 +46,7 @@ function pinnedRequest(url, fingerprint, method, body, token) {
       socket.once('secureConnect', () => {
         const actual = socket.getPeerCertificate().fingerprint256;
         if (!sameFingerprint(actual, fingerprint)) {
-          pinError = new Error('Master certificate fingerprint does not match. Verify the fingerprint with the lab administrator.');
+          pinError = new Error('Master certificate fingerprint does not match. Copy the SHA-256 fingerprint from the master and verify the master address with the lab administrator.');
           request.destroy();
           return;
         }
@@ -95,7 +95,7 @@ function connect({ address, fingerprint, deviceId, token, onStatus, onAnnounceme
       const actual = socket._socket.getPeerCertificate().fingerprint256;
       if (!sameFingerprint(actual, fingerprint)) {
         socket.close();
-        onStatus({ connected: false, error: 'Master certificate fingerprint does not match. Verify it with the lab administrator.' });
+        onStatus({ connected: false, error: 'Master certificate fingerprint does not match. Verify the master address and SHA-256 fingerprint with the lab administrator.' });
         return;
       }
       attempt = 0;

@@ -24,8 +24,16 @@ function verifySha256(value, expectedHash) {
 }
 
 function sameFingerprint(actual, expected) {
-  return Boolean(actual && expected &&
-    actual.replace(/:/g, '').toLowerCase() === expected.replace(/:/g, '').toLowerCase());
+  function normalizeFingerprint(value) {
+    if (typeof value !== 'string') return null;
+    const withoutLabel = value.trim().replace(/^sha-?256(?:\s+fingerprint)?\s*[:=]\s*/i, '');
+    const normalized = withoutLabel.replace(/[\s:]/g, '').toLowerCase();
+    return /^[a-f0-9]{64}$/.test(normalized) ? normalized : null;
+  }
+
+  const actualFingerprint = normalizeFingerprint(actual);
+  const expectedFingerprint = normalizeFingerprint(expected);
+  return Boolean(actualFingerprint && expectedFingerprint && actualFingerprint === expectedFingerprint);
 }
 
 module.exports = { hashPassword, verifyPassword, sha256, verifySha256, sameFingerprint };

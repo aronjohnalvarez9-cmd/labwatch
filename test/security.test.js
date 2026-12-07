@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { hashPassword, verifyPassword, sha256, verifySha256, sameFingerprint } = require('../src/security');
-const { normalizeBaseUrl, pinnedRequest, connect } = require('../src/device-client');
+const { normalizeBaseUrl, pinnedRequest, enroll, connect } = require('../src/device-client');
 const { createMasterServer } = require('../src/master-server');
 
 test('master password hashes verify without storing the password', () => {
@@ -23,9 +23,13 @@ test('recovery code hashes are checked without timing-sensitive string compariso
 });
 
 test('certificate fingerprint comparison ignores colon and letter casing', () => {
-  assert.equal(sameFingerprint('AA:bb:CC', 'aabbcc'), true);
-  assert.equal(sameFingerprint('AA:bb:CD', 'aabbcc'), false);
-  assert.equal(sameFingerprint('', 'aabbcc'), false);
+  const fingerprint = Buffer.alloc(32, 0xab).toString('hex').match(/.{2}/g).join(':');
+  assert.equal(sameFingerprint(fingerprint, `SHA-256 fingerprint: ${fingerprint}`), true);
+  assert.equal(sameFingerprint(fingerprint, `SHA256 Fingerprint=${fingerprint.replace(/:/g, ' ')}`), true);
+  assert.equal(sameFingerprint(fingerprint, `${fingerprint.slice(0, -2)}CD`), false);
+  assert.equal(sameFingerprint('', fingerprint), false);
+  assert.equal(sameFingerprint(fingerprint, `Master address: 192.168.1.20\nSHA-256 fingerprint: ${fingerprint}`), false);
+  assert.equal(sameFingerprint(undefined, fingerprint), false);
 });
 
 test('master address accepts hostnames and IPv4 addresses but rejects URL paths', () => {
@@ -86,7 +90,9 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
       /invalid/
     );
     const pairing = await pinnedRequest(`${base}/api/pairing-codes`, fingerprint, 'POST', {}, login.token);
-    const device = await pinnedRequest(`${base}/api/enroll`, fingerprint, 'POST', {
+    const device = await enroll({
+      address: `${repeatedStart.address}:${repeatedStart.port}`,
+      fingerprint: `SHA-256 fingerprint: ${fingerprint}`,
       code: pairing.code,
       name: 'Lab PC 01',
       platform: 'win32'
@@ -104,7 +110,7 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
         address: `localhost:${port}`,
         fingerprint,
         deviceId: device.deviceId,
-        token: device.deviceToken,
+        token: device.token,
         onStatus: (status) => {
           if (status.connected) {
             clearTimeout(timeout);
@@ -145,7 +151,7 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
       }),
       /invalid or expired/
     );
-    assert.ok(device.deviceToken);
+    assert.ok(device.token);
     await assert.rejects(
       pinnedRequest(`${base}/api/devices`, fingerprint, 'GET'),
       /Sign in again/

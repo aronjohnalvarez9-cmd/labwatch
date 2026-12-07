@@ -264,6 +264,14 @@ $('announcement-form').addEventListener('submit', async (event) => {
 });
 
 $('refresh-devices').addEventListener('click', refreshDevices);
+$('copy-fingerprint').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('master-fingerprint').textContent);
+    toast('SHA-256 fingerprint copied. Paste this value into the lab computer setup.');
+  } catch {
+    toast('Select and copy the SHA-256 fingerprint shown above.', true);
+  }
+});
 $('copy-connection').addEventListener('click', async () => {
   const details = `Master address: ${$('master-address').textContent}\nSHA-256 fingerprint: ${$('master-fingerprint').textContent}`;
   try {

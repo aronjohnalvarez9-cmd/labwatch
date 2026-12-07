@@ -81,10 +81,10 @@
           <button class="back-button" data-back type="button">← Back</button>
           <div class="eyebrow">ENROLL LAB COMPUTER</div>
           <h2>Connect to your master</h2>
-          <p>Get the master address, certificate fingerprint, and one-time code from your lab administrator.</p>
+          <p>Get the master address, SHA-256 fingerprint, and one-time code from your lab administrator. Paste the fingerprint value only; its label and colon separators are optional.</p>
           <form id="slave-setup-form">
             <label>Master address<input name="address" placeholder="192.168.1.20" required></label>
-            <label>Master certificate fingerprint<input name="fingerprint" placeholder="SHA-256 fingerprint" required></label>
+            <label>Master certificate fingerprint<input name="fingerprint" placeholder="AA:BB:CC:… or SHA-256 fingerprint: AA:BB:CC:…" required></label>
             <label>One-time pairing code<input name="code" autocomplete="one-time-code" required></label>
             <label>Computer name <span class="optional">(optional)</span><input name="name" maxlength="48" placeholder="Defaults to this PC’s name"></label>
             <button class="primary" type="submit">Enroll this computer</button>
@@ -104,6 +104,7 @@
           <section class="card connection-card">
             <div><span class="eyebrow">MASTER STATION</span><strong id="master-address"></strong></div>
             <div><span class="eyebrow">CERTIFICATE FINGERPRINT · SHA-256</span><code id="master-fingerprint"></code></div>
+            <button id="copy-fingerprint" class="secondary" type="button">Copy fingerprint</button>
             <button id="copy-connection" class="secondary" type="button">Copy details</button>
           </section>
           <div class="dashboard-grid">

@@ -644,6 +644,10 @@ label small,
   background: #12396f;
 }
 
+.connection-card {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto;
+}
+
 .device-row {
   border-color: #45638b;
 }
@@ -731,4 +735,10 @@ textarea::placeholder {
 ::selection {
   background: var(--school-gold);
   color: #08234a;
+}
+
+@media (max-width: 850px) {
+  .connection-card {
+    grid-template-columns: 1fr;
+  }
 }

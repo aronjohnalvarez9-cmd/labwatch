@@ -22,7 +22,7 @@ The resulting installers will appear as assets on that GitHub release. Windows S
 1. Install HCC Remote on a computer that will stay powered on and connected to the lab LAN.
 2. Open it, choose **Master computer**, and create the administrator account. Use a unique password of at least 12 characters. Save the one-time recovery code shown after setup somewhere secure and separate from your password.
 3. Keep the master app open. HCC Remote binds its server to a detected private LAN IPv4 address on port **45821**. Allow inbound TCP traffic on that port in the master computer’s firewall for the private lab network only.
-4. Share the master address and SHA-256 certificate fingerprint shown in the app with the lab administrator. Verify the fingerprint through a trusted channel before entering it on a slave.
+4. Share the master address and SHA-256 certificate fingerprint shown in the app with the lab administrator. Use **Copy fingerprint** to copy just the value. Verify it through a trusted channel before entering it on a slave; colons and an optional `SHA-256 fingerprint:` label are accepted.
 5. On the master, sign in and generate a one-time pairing code. It expires after five minutes and can enroll only one computer.
 6. On each lab PC, install and open HCC Remote, choose **Lab computer**, then enter the master address, verified fingerprint, pairing code, and optional computer name.
 
