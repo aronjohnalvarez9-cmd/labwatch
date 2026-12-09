@@ -1,8 +1,8 @@
 # HCC Remote
 
-HCC Remote is a cross-platform computer-lab dashboard. One computer runs the master server; each lab computer enrolls once and reconnects automatically. The master can view enrolled computer names and online status and send announcements.
+HCC Remote is a cross-platform computer-lab dashboard. One computer runs the master server; each lab computer enrolls once and reconnects automatically. The master can view enrolled computer names and online status, send announcements, and start attended screen-sharing and keyboard/mouse-control sessions.
 
-The app does **not** provide desktop viewing, remote keyboard/mouse input, file access, or shell/command execution. The slave app remains visible, and login startup is shown as a setting that can be turned off.
+Remote sessions are never silent: each request must be accepted on the lab computer, and the user chooses the display to share. A separate always-on-top indicator remains visible with a local **Stop sharing** control. Session requests, decisions, and endings are recorded on the master. HCC Remote does not provide file access or shell/command execution.
 
 ## Installers
 
@@ -21,10 +21,13 @@ The resulting installers will appear as assets on that GitHub release. Windows S
 
 1. Install HCC Remote on a computer that will stay powered on and connected to the lab LAN.
 2. Open it, choose **Master computer**, and create the administrator account. Use a unique password of at least 12 characters. Save the one-time recovery code shown after setup somewhere secure and separate from your password.
-3. Keep the master app open. HCC Remote binds its server to a detected private LAN IPv4 address on port **45821**. Allow inbound TCP traffic on that port in the master computer’s firewall for the private lab network only.
+3. Keep the master app open. HCC Remote binds its server to a detected private LAN IPv4 address on port **45821**. Allow inbound TCP traffic on that port and UDP traffic on port **45822** in the master computer’s firewall for the private lab network only. UDP discovery reveals the master’s name and address to other devices on that private network.
 4. Share the master address and SHA-256 certificate fingerprint shown in the app with the lab administrator. Use **Copy fingerprint** to copy just the value. Verify it through a trusted channel before entering it on a slave; colons and an optional `SHA-256 fingerprint:` label are accepted.
 5. On the master, sign in and generate a one-time pairing code. It expires after five minutes and can enroll only one computer.
-6. On each lab PC, install and open HCC Remote, choose **Lab computer**, then enter the master address, verified fingerprint, pairing code, and optional computer name.
+6. On each lab PC, install and open HCC Remote and choose **Lab computer**. HCC Remote searches private IPv4 networks for available masters; select one to fill in its address. If none appears, check that both computers are on the same LAN, the master app is open, and UDP port **45822** is allowed on the master firewall, or enter the address manually. Then enter the master’s fingerprint, verified with the lab administrator, pairing code, and optional computer name. Discovery does not verify the master identity or enroll a computer by itself.
+7. To help a lab user, sign in on the master and choose **Request screen access** next to an online computer. The lab user must approve the request and select a screen in the operating-system picker before the master can view or control it. The lab user can stop the session at any time from the HCC Remote window or the always-on-top session indicator.
+
+On macOS, grant HCC Remote **Screen Recording** permission to share a display and **Accessibility** permission for remote mouse and keyboard input. On Windows, the user must still approve each session and select a display. No screen or keyboard data is sent before approval. Screen sharing does not include audio.
 
 The master starts when its user signs in so enrolled lab computers can reconnect. Each enrolled computer also opens the visible app at user sign-in by default. Both startup settings are configurable in the app. No account or password is shared with lab computers; each enrollment has its own revocable device credential, stored using the operating system’s secure storage.
 

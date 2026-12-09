@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none';">
     <title>HCC Remote</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="recovery.css">
@@ -82,6 +82,14 @@
           <div class="eyebrow">ENROLL LAB COMPUTER</div>
           <h2>Connect to your master</h2>
           <p>Get the master address, SHA-256 fingerprint, and one-time code from your lab administrator. Paste the fingerprint value only; its label and colon separators are optional.</p>
+          <div class="discovery-panel">
+            <div class="discovery-heading">
+              <div><strong>Find a master on this network</strong><small>Detected masters fill in the address only.</small></div>
+              <button id="rescan-masters" class="secondary" type="button">Scan again</button>
+            </div>
+            <p id="discovery-status" class="discovery-status" aria-live="polite">Searching your local network…</p>
+            <div id="discovered-masters" class="discovered-masters"></div>
+          </div>
           <form id="slave-setup-form">
             <label>Master address<input name="address" placeholder="192.168.1.20" required></label>
             <label>Master certificate fingerprint<input name="fingerprint" placeholder="AA:BB:CC:… or SHA-256 fingerprint: AA:BB:CC:…" required></label>
@@ -96,7 +104,7 @@
             <div><div class="eyebrow">CAMPUS NETWORK</div><h2>Lab overview</h2><p>Your connected learning environment at a glance.</p></div>
             <label class="startup-toggle"><input id="master-startup" type="checkbox"><span>Open at login</span></label>
           </div>
-          <div class="info-card"><div class="info-icon">i</div><div><strong>Master server is running on this computer</strong><p>Share the address and certificate fingerprint below with lab PCs. Keep the master on and connected to the same network.</p></div></div>
+          <div class="info-card"><div class="info-icon">i</div><div><strong>Master server is running on this computer</strong><p>Lab computers can discover this master automatically on the same network. Allow UDP port 45822 for discovery and TCP port 45821 for secure connections in the lab firewall.</p></div></div>
           <section class="card recovery-settings">
             <div class="recovery-settings-heading"><div><div class="eyebrow">ACCOUNT RECOVERY</div><h3>Recovery code</h3><p id="recovery-status" class="muted"></p></div><button id="generate-recovery-code" class="secondary" type="button">Generate recovery code</button></div>
             <div id="dashboard-recovery-code" class="recovery-code-result hidden"><code id="dashboard-recovery-code-value"></code><small>Save this now. Generating another code invalidates this one.</small><button id="confirm-dashboard-recovery-code" class="secondary" type="button">I’ve saved it</button></div>
@@ -106,6 +114,14 @@
             <div><span class="eyebrow">CERTIFICATE FINGERPRINT · SHA-256</span><code id="master-fingerprint"></code></div>
             <button id="copy-fingerprint" class="secondary" type="button">Copy fingerprint</button>
             <button id="copy-connection" class="secondary" type="button">Copy details</button>
+          </section>
+          <section id="remote-session-panel" class="card remote-session hidden">
+            <div class="section-heading">
+              <div><h3>Attended remote session</h3><span id="remote-session-status" class="muted">Waiting for local approval…</span></div>
+              <button id="end-remote-session" class="secondary" type="button">End session</button>
+            </div>
+            <p class="remote-session-notice">The lab user must approve screen sharing on their computer. They can stop the session at any time. Session starts, ends, and decisions are recorded.</p>
+            <img id="remote-screen" class="remote-screen hidden" alt="Shared lab computer screen" tabindex="0">
           </section>
           <div class="dashboard-grid">
             <section class="card device-card">
@@ -127,6 +143,10 @@
               <p id="announcement-result" class="muted"></p>
             </section>
           </div>
+          <section class="card session-log-card">
+            <div class="section-heading"><div><h3>Remote session history</h3><span class="muted">Recent requests, approvals, and session endings</span></div></div>
+            <div id="remote-session-log" class="remote-session-log"></div>
+          </section>
         </section>
 
         <section id="slave-dashboard" class="card slave-card hidden">
@@ -136,6 +156,19 @@
           <div id="slave-connection" class="connection-status"><span class="status-dot"></span><span>Connecting to master…</span></div>
           <label class="startup-toggle"><input id="slave-startup" type="checkbox"><span>Open HCC Remote at login</span></label>
           <div id="announcement-display" class="announcement-display hidden" role="status"></div>
+          <section id="slave-remote-request" class="slave-remote-request hidden" role="alert">
+            <div class="eyebrow">REMOTE HELP REQUESTED</div>
+            <h3 id="slave-remote-requester"></h3>
+            <p>Your screen will be shared only after you approve and choose an entire display in the system picker. The master can use your mouse and keyboard during the session.</p>
+            <div class="remote-session-actions">
+              <button id="accept-remote-session" class="primary" type="button">Review and share screen</button>
+              <button id="decline-remote-session" class="secondary" type="button">Decline</button>
+            </div>
+          </section>
+          <section id="slave-remote-active" class="slave-remote-active hidden" role="status">
+            <div><strong>Screen sharing and remote control are active</strong><small>The lab administrator can see your selected screen and use the mouse and keyboard. Stop sharing whenever needed.</small></div>
+            <button id="stop-local-remote-session" class="secondary" type="button">Stop sharing</button>
+          </section>
         </section>
         <div id="toast" class="toast hidden" role="status"></div>
       </main>

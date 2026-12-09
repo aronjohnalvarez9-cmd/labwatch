@@ -47,7 +47,10 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
     keyPath: path.join(directory, 'master-key.pem')
   });
   let stopDevice;
+  let deviceConnection;
   let resolveAnnouncement;
+  let resolveRemoteRequest;
+  let resolveRemoteControl;
   try {
     const { port, fingerprint } = await master.start();
     const repeatedStart = await master.start();
@@ -106,7 +109,7 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
     });
     const connectionPromise = new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error('Enrolled computer did not connect')), 3000);
-      stopDevice = connect({
+      deviceConnection = connect({
         address: `localhost:${port}`,
         fingerprint,
         deviceId: device.deviceId,
@@ -120,8 +123,11 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
             reject(new Error(status.error));
           }
         },
-        onAnnouncement: resolveAnnouncement
+        onAnnouncement: resolveAnnouncement,
+        onRemoteSessionRequest: (message) => resolveRemoteRequest(message),
+        onRemoteControl: (message) => resolveRemoteControl(message)
       });
+      stopDevice = () => deviceConnection.stop();
     });
     await connectionPromise;
     await new Promise((resolve, reject) => {
@@ -133,6 +139,69 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
       };
       check();
     });
+    const remoteRequest = new Promise((resolve) => { resolveRemoteRequest = resolve; });
+    const remoteRequestResponse = await pinnedRequest(
+      `${base}/api/remote-sessions`,
+      fingerprint,
+      'POST',
+      { deviceId: device.deviceId },
+      login.token
+    );
+    assert.equal(remoteRequestResponse.session.status, 'pending');
+    const requestedSession = await remoteRequest;
+    assert.equal(requestedSession.sessionId, remoteRequestResponse.session.id);
+    const remoteControl = new Promise((resolve) => { resolveRemoteControl = resolve; });
+    deviceConnection.sendMessage({
+      type: 'remote-session-accepted',
+      sessionId: requestedSession.sessionId
+    });
+    let activeSession;
+    await new Promise((resolve, reject) => {
+      const deadline = Date.now() + 2000;
+      const check = async () => {
+        try {
+          const result = await pinnedRequest(`${base}/api/remote-sessions`, fingerprint, 'GET', undefined, login.token);
+          if (result.session.status === 'active') {
+            activeSession = result.session;
+            resolve();
+          } else if (Date.now() >= deadline) {
+            reject(new Error('Remote session was not marked active'));
+          } else {
+            setTimeout(check, 30);
+          }
+        } catch (error) {
+          reject(error);
+        }
+      };
+      check();
+    });
+    deviceConnection.sendFrame(Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    const frameResponse = await pinnedRequest(
+      `${base}/api/remote-sessions/${activeSession.id}/frame`,
+      fingerprint,
+      'GET',
+      undefined,
+      login.token
+    );
+    assert.equal(frameResponse.frame, Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64'));
+    await pinnedRequest(
+      `${base}/api/remote-sessions/${activeSession.id}/control`,
+      fingerprint,
+      'POST',
+      { type: 'pointer', x: 0.4, y: 0.7 },
+      login.token
+    );
+    assert.equal((await remoteControl).input.type, 'pointer');
+    const stoppedSession = await pinnedRequest(
+      `${base}/api/remote-sessions/${activeSession.id}/stop`,
+      fingerprint,
+      'POST',
+      {},
+      login.token
+    );
+    assert.equal(stoppedSession.session.status, 'ended');
+    const remoteSessionLog = await pinnedRequest(`${base}/api/remote-session-log`, fingerprint, 'GET', undefined, login.token);
+    assert.deepEqual(remoteSessionLog.entries.map((entry) => entry.event), ['ended', 'accepted', 'requested']);
     const announcementSend = await pinnedRequest(`${base}/api/announcements`, fingerprint, 'POST', {
       message: 'Please begin class.'
     }, login.token);

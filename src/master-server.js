@@ -5,12 +5,16 @@ const os = require('node:os');
 const selfsigned = require('selfsigned');
 const { WebSocket, WebSocketServer } = require('ws');
 const { hashPassword, verifyPassword, sha256, verifySha256 } = require('./security');
+const { isValidRemoteControl } = require('./remote-control');
 const { readJson, writeJson } = require('./store');
 
 const PORT = 45821;
 const MAX_BODY_BYTES = 16 * 1024;
 const PAIRING_TTL_MS = 5 * 60 * 1000;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const REMOTE_APPROVAL_TTL_MS = 60 * 1000;
+const MAX_REMOTE_FRAME_BYTES = 512 * 1024;
+const MAX_REMOTE_LOG_ENTRIES = 200;
 
 function sendJson(response, status, value) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
@@ -47,9 +51,11 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
   const database = readJson(dataPath, { admin: null, devices: [], pairingCodes: [] });
   database.devices = Array.isArray(database.devices) ? database.devices : [];
   database.pairingCodes = Array.isArray(database.pairingCodes) ? database.pairingCodes : [];
+  database.remoteSessionLog = Array.isArray(database.remoteSessionLog) ? database.remoteSessionLog : [];
   const sessions = new Map();
   const onlineDevices = new Map();
   const failureWindows = new Map();
+  let remoteSession;
   let fingerprint;
   let server;
   let websocketServer;
@@ -77,12 +83,55 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
 
   function getAdminSession(request) {
     const token = (request.headers.authorization || '').replace(/^Bearer\s+/i, '');
-    const expiresAt = sessions.get(token);
-    if (!token || !expiresAt || expiresAt <= Date.now()) {
+    const session = sessions.get(token);
+    if (!token || !session || session.expiresAt <= Date.now()) {
       sessions.delete(token);
-      return false;
+      return null;
     }
-    return true;
+    return session;
+  }
+
+  function logRemoteSession(event, session) {
+    database.remoteSessionLog.push({
+      at: new Date().toISOString(),
+      event,
+      sessionId: session.id,
+      deviceId: session.deviceId,
+      deviceName: session.deviceName,
+      username: session.username
+    });
+    database.remoteSessionLog = database.remoteSessionLog.slice(-MAX_REMOTE_LOG_ENTRIES);
+    persist();
+  }
+
+  function publicRemoteSession(session) {
+    if (!session) return null;
+    return {
+      id: session.id,
+      deviceId: session.deviceId,
+      deviceName: session.deviceName,
+      status: session.status,
+      requestedAt: session.requestedAt,
+      acceptedAt: session.acceptedAt || null,
+      endedAt: session.endedAt || null,
+      reason: session.reason || null
+    };
+  }
+
+  function endRemoteSession(status, reason, notifyDevice = true) {
+    if (!remoteSession || !['pending', 'active'].includes(remoteSession.status)) return;
+    clearTimeout(remoteSession.approvalTimer);
+    remoteSession.status = status;
+    remoteSession.reason = reason;
+    remoteSession.endedAt = new Date().toISOString();
+    remoteSession.frame = null;
+    if (notifyDevice) {
+      const socket = onlineDevices.get(remoteSession.deviceId);
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'remote-session-ended', sessionId: remoteSession.id }));
+      }
+    }
+    logRemoteSession(status, remoteSession);
   }
 
   function publicDevices() {
@@ -128,11 +177,11 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
           return sendJson(response, 401, { error: 'Incorrect username or password.' });
         }
         failureWindows.delete(ip);
-        for (const [session, expiresAt] of sessions) {
-          if (expiresAt <= Date.now()) sessions.delete(session);
+        for (const [session, value] of sessions) {
+          if (value.expiresAt <= Date.now()) sessions.delete(session);
         }
         const token = crypto.randomBytes(32).toString('hex');
-        sessions.set(token, Date.now() + SESSION_TTL_MS);
+        sessions.set(token, { expiresAt: Date.now() + SESSION_TTL_MS, username: database.admin.username });
         return sendJson(response, 200, { token, username: database.admin.username });
       }
 
@@ -210,6 +259,111 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
         return sendJson(response, 200, { devices: publicDevices() });
       }
 
+      if (request.method === 'POST' && url.pathname === '/api/remote-sessions') {
+        const admin = getAdminSession(request);
+        if (!admin) return sendJson(response, 401, { error: 'Sign in again to continue.' });
+        const body = await readBody(request);
+        const device = database.devices.find((entry) => entry.id === body.deviceId);
+        const socket = device && onlineDevices.get(device.id);
+        if (!device || !socket || socket.readyState !== WebSocket.OPEN) {
+          return sendJson(response, 409, { error: 'This lab computer is offline.' });
+        }
+        if (remoteSession && ['pending', 'active'].includes(remoteSession.status)) {
+          return sendJson(response, 409, { error: 'Another remote session is already pending or active.' });
+        }
+        remoteSession = {
+          id: crypto.randomUUID(),
+          deviceId: device.id,
+          deviceName: device.name,
+          username: admin.username,
+          status: 'pending',
+          requestedAt: new Date().toISOString(),
+          frame: null,
+          lastFrameAt: 0,
+          controlTimes: []
+        };
+        logRemoteSession('requested', remoteSession);
+        const sessionId = remoteSession.id;
+        remoteSession.approvalTimer = setTimeout(() => {
+          endRemoteSession('expired', 'Local approval timed out.');
+        }, REMOTE_APPROVAL_TTL_MS);
+        try {
+          socket.send(JSON.stringify({
+            type: 'remote-session-request',
+            sessionId: remoteSession.id,
+            masterUsername: admin.username
+          }), (error) => {
+            if (error && remoteSession && remoteSession.id === sessionId) {
+              endRemoteSession('disconnected', 'The lab computer disconnected.', false);
+            }
+          });
+        } catch {
+          endRemoteSession('disconnected', 'The lab computer disconnected.', false);
+          return sendJson(response, 409, { error: 'The lab computer disconnected.' });
+        }
+        return sendJson(response, 201, { session: publicRemoteSession(remoteSession) });
+      }
+
+      if (request.method === 'GET' && url.pathname === '/api/remote-sessions') {
+        if (!getAdminSession(request)) return sendJson(response, 401, { error: 'Sign in again to continue.' });
+        return sendJson(response, 200, { session: publicRemoteSession(remoteSession) });
+      }
+
+      if (request.method === 'GET' && url.pathname === '/api/remote-session-log') {
+        if (!getAdminSession(request)) return sendJson(response, 401, { error: 'Sign in again to continue.' });
+        return sendJson(response, 200, { entries: database.remoteSessionLog.slice(-50).reverse() });
+      }
+
+      const remoteFrameMatch = url.pathname.match(/^\/api\/remote-sessions\/([0-9a-f-]{36})\/frame$/i);
+      if (request.method === 'GET' && remoteFrameMatch) {
+        if (!getAdminSession(request)) return sendJson(response, 401, { error: 'Sign in again to continue.' });
+        const current = remoteSession;
+        if (!current || current.id !== remoteFrameMatch[1] || current.status !== 'active') {
+          return sendJson(response, 409, { error: 'No active remote session.' });
+        }
+        if (!current.frame || Date.now() - Date.parse(current.frameAt) > 3000) {
+          return sendJson(response, 200, { frame: null });
+        }
+        return sendJson(response, 200, {
+          frame: current.frame.toString('base64'),
+          capturedAt: current.frameAt
+        });
+      }
+
+      const remoteSessionMatch = url.pathname.match(/^\/api\/remote-sessions\/([0-9a-f-]{36})\/(stop|control)$/i);
+      if (remoteSessionMatch && request.method === 'POST') {
+        if (!getAdminSession(request)) return sendJson(response, 401, { error: 'Sign in again to continue.' });
+        const current = remoteSession;
+        if (!current || current.id !== remoteSessionMatch[1]) {
+          return sendJson(response, 404, { error: 'Remote session not found.' });
+        }
+        if (remoteSessionMatch[2] === 'stop') {
+          endRemoteSession('ended', 'Master ended the session.');
+          return sendJson(response, 200, { session: publicRemoteSession(current) });
+        }
+        const input = await readBody(request);
+        if (current.status !== 'active' || !isValidRemoteControl(input)) {
+          return sendJson(response, 400, { error: 'Remote control input is invalid or the session is not active.' });
+        }
+        const now = Date.now();
+        current.controlTimes = current.controlTimes.filter((at) => now - at < 1000);
+        if (current.controlTimes.length >= 30) {
+          return sendJson(response, 429, { error: 'Remote control is being sent too quickly. Try again.' });
+        }
+        current.controlTimes.push(now);
+        const socket = onlineDevices.get(current.deviceId);
+        if (!socket || socket.readyState !== WebSocket.OPEN) {
+          endRemoteSession('disconnected', 'The lab computer disconnected.', false);
+          return sendJson(response, 409, { error: 'The lab computer disconnected.' });
+        }
+        socket.send(JSON.stringify({
+          type: 'remote-control',
+          sessionId: current.id,
+          input
+        }));
+        return sendJson(response, 200, { ok: true });
+      }
+
       if (request.method === 'POST' && url.pathname === '/api/pairing-codes') {
         if (!getAdminSession(request)) return sendJson(response, 401, { error: 'Sign in again to continue.' });
         const code = crypto.randomBytes(5).toString('hex').toUpperCase();
@@ -267,7 +421,7 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
       key: fs.readFileSync(keyPath),
       minVersion: 'TLSv1.2'
     }, handleRequest);
-    websocketServer = new WebSocketServer({ noServer: true, maxPayload: 2048 });
+    websocketServer = new WebSocketServer({ noServer: true, maxPayload: MAX_REMOTE_FRAME_BYTES });
     server.on('upgrade', (request, socket, head) => {
       if (request.url !== '/live') {
         socket.destroy();
@@ -279,16 +433,57 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
     });
     websocketServer.on('connection', (socket) => {
       let authenticated = false;
+      let device;
       const timeout = setTimeout(() => socket.close(4001, 'Authentication required'), 5000);
-      socket.on('message', (raw) => {
-        if (authenticated) return;
+      socket.on('message', (raw, isBinary) => {
+        if (authenticated) {
+          if (isBinary) {
+            if (!remoteSession || remoteSession.deviceId !== device.id ||
+              remoteSession.status !== 'active' || raw.length > MAX_REMOTE_FRAME_BYTES ||
+              Date.now() - remoteSession.lastFrameAt < 400 ||
+              raw.length < 4 || raw[0] !== 0xff || raw[1] !== 0xd8 ||
+              raw[raw.length - 2] !== 0xff || raw[raw.length - 1] !== 0xd9) return;
+            remoteSession.frame = Buffer.from(raw);
+            remoteSession.frameAt = new Date().toISOString();
+            remoteSession.lastFrameAt = Date.now();
+            return;
+          }
+          if (raw.length > 2048) return;
+          let message;
+          try {
+            message = JSON.parse(raw.toString());
+          } catch {
+            return;
+          }
+          if (!remoteSession || message.sessionId !== remoteSession.id ||
+            remoteSession.deviceId !== device.id) return;
+          if (message.type === 'remote-session-accepted' && remoteSession.status === 'pending') {
+            clearTimeout(remoteSession.approvalTimer);
+            remoteSession.status = 'active';
+            remoteSession.acceptedAt = new Date().toISOString();
+            logRemoteSession('accepted', remoteSession);
+          } else if (message.type === 'remote-session-denied' && remoteSession.status === 'pending') {
+            clearTimeout(remoteSession.approvalTimer);
+            remoteSession.status = 'denied';
+            remoteSession.reason = 'The lab user declined the session.';
+            remoteSession.endedAt = new Date().toISOString();
+            logRemoteSession('denied', remoteSession);
+          } else if (message.type === 'remote-session-ended' && remoteSession.status === 'active') {
+            endRemoteSession('ended', 'Stopped by the lab user.', false);
+          }
+          return;
+        }
+        if (isBinary) {
+          socket.close(4002, 'Authentication required');
+          return;
+        }
         try {
           const message = JSON.parse(raw.toString());
           if (message.type !== 'authenticate' || typeof message.deviceId !== 'string' || typeof message.token !== 'string') {
             socket.close(4002, 'Invalid authentication message');
             return;
           }
-          const device = database.devices.find((entry) => entry.id === message.deviceId);
+          device = database.devices.find((entry) => entry.id === message.deviceId);
           if (!device || sha256(message.token) !== device.tokenHash) {
             socket.close(4003, 'Authentication failed');
             return;
@@ -307,6 +502,9 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
           socket.on('close', () => {
             if (onlineDevices.get(device.id) === socket) {
               onlineDevices.delete(device.id);
+              if (remoteSession && remoteSession.deviceId === device.id) {
+                endRemoteSession('disconnected', 'The lab computer disconnected.', false);
+              }
               onDevicesChanged(publicDevices());
             }
           });
@@ -338,6 +536,7 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
   async function stop() {
     if (!server) return;
     clearInterval(heartbeatInterval);
+    endRemoteSession('ended', 'Master server stopped.');
     for (const socket of onlineDevices.values()) socket.close(1001, 'Master shutting down');
     onlineDevices.clear();
     await new Promise((resolve, reject) => {

@@ -13,6 +13,7 @@
     "build": "electron-builder"
   },
   "dependencies": {
+    "@nut-tree-fork/libnut": "4.2.6",
     "selfsigned": "^3.0.1",
     "ws": "^8.18.3"
   },

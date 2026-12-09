@@ -73,7 +73,17 @@ async function enroll({ address, fingerprint, code, name, platform }) {
   };
 }
 
-function connect({ address, fingerprint, deviceId, token, onStatus, onAnnouncement }) {
+function connect({
+  address,
+  fingerprint,
+  deviceId,
+  token,
+  onStatus,
+  onAnnouncement,
+  onRemoteSessionRequest = () => {},
+  onRemoteSessionEnded = () => {},
+  onRemoteControl = () => {}
+}) {
   let stopped = false;
   let socket;
   let retryTimer;
@@ -106,6 +116,9 @@ function connect({ address, fingerprint, deviceId, token, onStatus, onAnnounceme
       try {
         const message = JSON.parse(raw.toString());
         if (message.type === 'announcement' && typeof message.message === 'string') onAnnouncement(message);
+        if (message.type === 'remote-session-request' && typeof message.sessionId === 'string') onRemoteSessionRequest(message);
+        if (message.type === 'remote-session-ended' && typeof message.sessionId === 'string') onRemoteSessionEnded(message);
+        if (message.type === 'remote-control' && typeof message.sessionId === 'string') onRemoteControl(message);
       } catch {
         onStatus({ connected: false, error: 'Received an invalid message from master.' });
       }
@@ -113,6 +126,7 @@ function connect({ address, fingerprint, deviceId, token, onStatus, onAnnounceme
     socket.on('error', () => {});
     socket.once('close', (code) => {
       onStatus({ connected: false, error: code === 4003 ? 'This computer is no longer enrolled. Ask the administrator for a new code.' : null });
+      onRemoteSessionEnded({ sessionId: null, reason: 'Connection to master was lost.' });
       if (!stopped && code !== 4003) {
         const delay = Math.min(1000 * (2 ** attempt), 30000);
         attempt = Math.min(attempt + 1, 5);
@@ -122,10 +136,23 @@ function connect({ address, fingerprint, deviceId, token, onStatus, onAnnounceme
   }
 
   open();
-  return () => {
-    stopped = true;
-    clearTimeout(retryTimer);
-    if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, 'Client stopped');
+  return {
+    sendMessage(message) {
+      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+      socket.send(JSON.stringify(message));
+      return true;
+    },
+    sendFrame(frame) {
+      if (!socket || socket.readyState !== WebSocket.OPEN || !Buffer.isBuffer(frame) ||
+        socket.bufferedAmount > 1024 * 1024) return false;
+      socket.send(frame);
+      return true;
+    },
+    stop() {
+      stopped = true;
+      clearTimeout(retryTimer);
+      if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, 'Client stopped');
+    }
   };
 }
 

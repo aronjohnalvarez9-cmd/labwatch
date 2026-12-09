@@ -3,6 +3,14 @@ const $ = (id) => document.getElementById(id);
 let state;
 let masterToken;
 let toastTimer;
+let remoteSession;
+let remotePollTimer;
+let remotePollBusy = false;
+let pendingPointerControl;
+let pointerControlTimer;
+let remoteControlErrorAt = 0;
+let remoteControlQueue = Promise.resolve();
+let lastRemoteFrameAt = 0;
 
 function show(section) {
   for (const id of sections) $(id).classList.toggle('hidden', id !== section);
@@ -71,7 +79,339 @@ function renderDevices(devices) {
     dot.className = `dot${device.online ? ' online' : ''}`;
     status.append(dot, document.createTextNode(device.online ? 'Online' : 'Offline'));
     row.append(icon, info, status);
+    if (device.online && masterToken) {
+      const request = document.createElement('button');
+      request.type = 'button';
+      request.className = 'remote-request-button';
+      request.textContent = 'Request screen access';
+      request.disabled = remoteSession && ['pending', 'active'].includes(remoteSession.status);
+      request.addEventListener('click', () => requestRemoteSession(device));
+      row.append(request);
+    }
     list.append(row);
+  }
+}
+
+function renderRemoteSession(session) {
+  remoteSession = session;
+  const panel = $('remote-session-panel');
+  const status = $('remote-session-status');
+  const screen = $('remote-screen');
+  panel.classList.remove('hidden');
+  if (!session) {
+    status.textContent = 'No remote session.';
+    screen.classList.add('hidden');
+    return;
+  }
+  const labels = {
+    pending: `Waiting for ${session.deviceName} to approve screen sharing…`,
+    active: `Connected to ${session.deviceName}. The lab user can stop sharing at any time.`,
+    denied: `${session.deviceName} declined the request.`,
+    expired: 'The request expired before the lab user responded.',
+    disconnected: 'The lab computer disconnected.',
+    ended: session.reason || 'The session has ended.'
+  };
+  status.textContent = labels[session.status] || 'Remote session status unavailable.';
+  $('end-remote-session').textContent = ['pending', 'active'].includes(session.status) ? 'End session' : 'Close';
+  screen.classList.toggle('hidden', session.status !== 'active' || !screen.src);
+  if (!['pending', 'active'].includes(session.status)) {
+    screen.removeAttribute('src');
+    lastRemoteFrameAt = 0;
+    clearTimeout(pointerControlTimer);
+    pointerControlTimer = undefined;
+    pendingPointerControl = undefined;
+  }
+  document.querySelectorAll('.remote-request-button').forEach((button) => {
+    button.disabled = ['pending', 'active'].includes(session.status);
+  });
+}
+
+function renderRemoteSessionLog(entries) {
+  const list = $('remote-session-log');
+  list.replaceChildren();
+  if (!entries.length) {
+    const empty = document.createElement('p');
+    empty.className = 'muted';
+    empty.textContent = 'No remote-session activity has been recorded.';
+    list.append(empty);
+    return;
+  }
+  for (const entry of entries) {
+    const row = document.createElement('div');
+    row.className = 'remote-session-log-row';
+    const text = document.createElement('span');
+    text.textContent = `${entry.deviceName} · ${entry.event} · ${entry.username}`;
+    const time = document.createElement('time');
+    time.dateTime = entry.at;
+    time.textContent = new Date(entry.at).toLocaleString();
+    row.append(text, time);
+    list.append(row);
+  }
+}
+
+async function refreshRemoteSessionLog() {
+  try {
+    const result = await window.hcc.getRemoteSessionLog(masterToken);
+    renderRemoteSessionLog(result.entries);
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function pollRemoteSession() {
+  if (remotePollBusy || !remoteSession || !masterToken) return;
+  remotePollBusy = true;
+  try {
+    const result = await window.hcc.getRemoteSession(masterToken);
+    if (!result.session || result.session.id !== remoteSession.id) {
+      clearInterval(remotePollTimer);
+      renderRemoteSession({ ...remoteSession, status: 'ended', reason: 'The session is no longer active.' });
+      return;
+    }
+    const previousStatus = remoteSession.status;
+    renderRemoteSession(result.session);
+    if (result.session.status === 'active') {
+      const frame = await window.hcc.getRemoteSessionFrame({
+        token: masterToken,
+        sessionId: remoteSession.id
+      });
+      if (frame.frame && frame.capturedAt) {
+        const screen = $('remote-screen');
+        screen.src = `data:image/jpeg;base64,${frame.frame}`;
+        lastRemoteFrameAt = Date.parse(frame.capturedAt);
+        screen.classList.remove('hidden');
+      } else if (lastRemoteFrameAt && Date.now() - lastRemoteFrameAt > 3000) {
+        $('remote-screen').removeAttribute('src');
+        $('remote-screen').classList.add('hidden');
+        lastRemoteFrameAt = 0;
+      }
+    }
+    if (!['pending', 'active'].includes(result.session.status)) {
+      clearInterval(remotePollTimer);
+      if (previousStatus !== result.session.status) await refreshRemoteSessionLog();
+    }
+  } catch (error) {
+    clearInterval(remotePollTimer);
+    toast(error.message, true);
+  } finally {
+    remotePollBusy = false;
+  }
+}
+
+function startRemoteSessionPolling(session) {
+  clearInterval(remotePollTimer);
+  $('remote-screen').removeAttribute('src');
+  lastRemoteFrameAt = 0;
+  renderRemoteSession(session);
+  remotePollTimer = setInterval(pollRemoteSession, 500);
+  pollRemoteSession();
+}
+
+async function requestRemoteSession(device) {
+  try {
+    const result = await window.hcc.requestRemoteSession({
+      token: masterToken,
+      deviceId: device.id
+    });
+    startRemoteSessionPolling(result.session);
+    await refreshRemoteSessionLog();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+function sendRemoteControl(control) {
+  if (!remoteSession || remoteSession.status !== 'active') return;
+  const sessionId = remoteSession.id;
+  const token = masterToken;
+  remoteControlQueue = remoteControlQueue.then(async () => {
+    if (!remoteSession || remoteSession.id !== sessionId || remoteSession.status !== 'active') return;
+    await window.hcc.sendRemoteControl({ token, sessionId, control });
+  }).catch((error) => {
+    if (Date.now() - remoteControlErrorAt < 3000) return;
+    remoteControlErrorAt = Date.now();
+    toast(error.message, true);
+  });
+}
+
+function sendRemotePointer(event) {
+  const point = remoteImagePoint(event);
+  if (!point) return;
+  sendRemoteControl({
+    type: 'pointer',
+    ...point
+  });
+}
+
+function queueRemotePointer(event) {
+  const point = remoteImagePoint(event);
+  if (!point) return;
+  pendingPointerControl = { type: 'pointer', ...point };
+  if (pointerControlTimer) return;
+  pointerControlTimer = setTimeout(() => {
+    pointerControlTimer = undefined;
+    if (pendingPointerControl) sendRemoteControl(pendingPointerControl);
+    pendingPointerControl = undefined;
+  }, 100);
+}
+
+function remoteImagePoint(event) {
+  const image = $('remote-screen');
+  const bounds = image.getBoundingClientRect();
+  if (!bounds.width || !bounds.height || !image.naturalWidth || !image.naturalHeight) return null;
+  const scale = Math.min(bounds.width / image.naturalWidth, bounds.height / image.naturalHeight);
+  const width = image.naturalWidth * scale;
+  const height = image.naturalHeight * scale;
+  const left = bounds.left + (bounds.width - width) / 2;
+  const top = bounds.top + (bounds.height - height) / 2;
+  return {
+    x: Math.max(0, Math.min(1, (event.clientX - left) / width)),
+    y: Math.max(0, Math.min(1, (event.clientY - top) / height))
+  };
+}
+
+function flushRemotePointer() {
+  if (!pendingPointerControl) return;
+  clearTimeout(pointerControlTimer);
+  pointerControlTimer = undefined;
+  sendRemoteControl(pendingPointerControl);
+  pendingPointerControl = undefined;
+}
+
+let localRemoteSessionId;
+let localScreenStream;
+let localCaptureTimer;
+let pendingScreenStream;
+
+function stopLocalScreenShare(notifyMaster) {
+  const sessionId = localRemoteSessionId;
+  localRemoteSessionId = undefined;
+  clearTimeout(localCaptureTimer);
+  localCaptureTimer = undefined;
+  if (localScreenStream) {
+    for (const track of localScreenStream.getTracks()) track.stop();
+    localScreenStream = undefined;
+  }
+  $('slave-remote-active').classList.add('hidden');
+  $('slave-remote-request').classList.add('hidden');
+  if (notifyMaster && sessionId) {
+    window.hcc.stopLocalRemoteSession(sessionId).catch((error) => toast(error.message, true));
+  }
+}
+
+function captureLocalScreenFrame(video, canvas, context, sessionId) {
+  if (!localScreenStream || localRemoteSessionId !== sessionId) return;
+  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+    localCaptureTimer = setTimeout(
+      () => captureLocalScreenFrame(video, canvas, context, sessionId),
+      500
+    );
+    return;
+  }
+  const scale = Math.min(1, 960 / video.videoWidth);
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  window.hcc.sendRemoteFrame({
+    sessionId,
+    jpeg: canvas.toDataURL('image/jpeg', 0.55)
+  });
+  localCaptureTimer = setTimeout(
+    () => captureLocalScreenFrame(video, canvas, context, sessionId),
+    500
+  );
+}
+
+async function acceptRemoteSession() {
+  if (!localRemoteSessionId || localScreenStream) return;
+  const sessionId = localRemoteSessionId;
+  $('accept-remote-session').disabled = true;
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      throw new Error('Screen sharing is not available on this computer.');
+    }
+    pendingScreenStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: 2 },
+      audio: false
+    });
+    if (localRemoteSessionId !== sessionId) {
+      for (const track of pendingScreenStream.getTracks()) track.stop();
+      pendingScreenStream = undefined;
+      return;
+    }
+    const videoTrack = pendingScreenStream.getVideoTracks()[0];
+    if (!videoTrack) throw new Error('The selected source did not provide a screen image.');
+    const displaySurface = videoTrack && videoTrack.getSettings().displaySurface;
+    if (displaySurface && displaySurface !== 'monitor') {
+      for (const track of pendingScreenStream.getTracks()) track.stop();
+      throw new Error('Choose an entire display, not a window, so remote pointer control maps correctly.');
+    }
+    const video = document.createElement('video');
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Could not prepare the screen-sharing stream.');
+    video.muted = true;
+    video.srcObject = pendingScreenStream;
+    await video.play();
+    localScreenStream = pendingScreenStream;
+    pendingScreenStream = undefined;
+    for (const track of localScreenStream.getVideoTracks()) {
+      track.addEventListener('ended', () => {
+        if (localRemoteSessionId === sessionId) stopLocalScreenShare(true);
+      }, { once: true });
+    }
+    await window.hcc.respondRemoteSession({ sessionId, accepted: true });
+    $('slave-remote-request').classList.add('hidden');
+    $('slave-remote-active').classList.remove('hidden');
+    captureLocalScreenFrame(video, canvas, context, sessionId);
+  } catch (error) {
+    if (pendingScreenStream) {
+      for (const track of pendingScreenStream.getTracks()) track.stop();
+      pendingScreenStream = undefined;
+    }
+    stopLocalScreenShare(false);
+    try {
+      await window.hcc.respondRemoteSession({ sessionId, accepted: false });
+    } catch (responseError) {
+      toast(`Could not update the master about the declined request: ${responseError.message}`, true);
+    }
+    toast(`Screen sharing did not start: ${error.message}`, true);
+  } finally {
+    $('accept-remote-session').disabled = false;
+  }
+}
+
+function renderDiscoveredMasters(masters) {
+  const list = $('discovered-masters');
+  list.replaceChildren();
+  $('discovery-status').textContent = masters.length
+    ? `Found ${masters.length} ${masters.length === 1 ? 'master' : 'masters'}. Select one to fill in its address.`
+    : 'Searching your local network… no master found yet. Keep this window open or enter the address manually.';
+  for (const master of masters) {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'discovered-master';
+    const name = document.createElement('strong');
+    name.textContent = master.name;
+    const address = document.createElement('small');
+    address.textContent = `${master.address}:${master.port}`;
+    option.append(name, address);
+    option.addEventListener('click', () => {
+      $('slave-setup-form').elements.address.value = `${master.address}:${master.port}`;
+      $('discovery-status').textContent = 'Address selected. Verify the SHA-256 fingerprint with your lab administrator before enrolling.';
+      toast('Master address filled in. Enter its verified fingerprint and pairing code.');
+    });
+    list.append(option);
+  }
+}
+
+async function beginMasterDiscovery() {
+  $('discovery-status').textContent = 'Searching your local network…';
+  $('discovered-masters').replaceChildren();
+  try {
+    await window.hcc.startMasterDiscovery();
+  } catch (error) {
+    $('discovery-status').textContent = `LAN discovery could not start: ${error.message}`;
   }
 }
 
@@ -108,11 +448,18 @@ async function copyRecoveryCode(elementId) {
 rememberButtonLabels();
 
 for (const button of document.querySelectorAll('[data-back]')) {
-  button.addEventListener('click', () => show('welcome'));
+  button.addEventListener('click', () => {
+    window.hcc.stopMasterDiscovery();
+    show('welcome');
+  });
 }
 
 $('choose-master').addEventListener('click', () => show('master-setup'));
-$('choose-slave').addEventListener('click', () => show('slave-setup'));
+$('choose-slave').addEventListener('click', () => {
+  show('slave-setup');
+  beginMasterDiscovery();
+});
+$('rescan-masters').addEventListener('click', beginMasterDiscovery);
 
 $('master-setup-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -188,6 +535,11 @@ $('master-login-form').addEventListener('submit', async (event) => {
     updateRecoveryStatus();
     show('master-dashboard');
     await refreshDevices();
+    await refreshRemoteSessionLog();
+    const currentSession = await window.hcc.getRemoteSession(masterToken);
+    if (currentSession.session && ['pending', 'active'].includes(currentSession.session.status)) {
+      startRemoteSessionPolling(currentSession.session);
+    }
   } catch (error) {
     toast(error.message, true);
   } finally {
@@ -218,6 +570,7 @@ $('slave-setup-form').addEventListener('submit', async (event) => {
   setBusy(form, true);
   try {
     const result = await window.hcc.setupSlave(formValues(form));
+    await window.hcc.stopMasterDiscovery();
     state = { ...state, role: 'slave', name: result.name, address: result.address, autoStart: true };
     $('slave-name').textContent = result.name;
     $('slave-startup').checked = true;
@@ -264,6 +617,82 @@ $('announcement-form').addEventListener('submit', async (event) => {
 });
 
 $('refresh-devices').addEventListener('click', refreshDevices);
+$('end-remote-session').addEventListener('click', async () => {
+  if (!remoteSession) {
+    $('remote-session-panel').classList.add('hidden');
+    return;
+  }
+  if (!['pending', 'active'].includes(remoteSession.status)) {
+    clearInterval(remotePollTimer);
+    $('remote-session-panel').classList.add('hidden');
+    $('remote-screen').removeAttribute('src');
+    remoteSession = undefined;
+    return;
+  }
+  try {
+    await window.hcc.stopRemoteSession({ token: masterToken, sessionId: remoteSession.id });
+    await pollRemoteSession();
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+$('remote-screen').addEventListener('pointermove', queueRemotePointer);
+$('remote-screen').addEventListener('pointerdown', (event) => {
+  if (event.button < 0 || event.button > 2) return;
+  event.preventDefault();
+  $('remote-screen').focus();
+  $('remote-screen').setPointerCapture(event.pointerId);
+  flushRemotePointer();
+  sendRemotePointer(event);
+  sendRemoteControl({ type: 'button', button: ['left', 'middle', 'right'][event.button], down: true });
+});
+$('remote-screen').addEventListener('pointerup', (event) => {
+  if (event.button < 0 || event.button > 2) return;
+  flushRemotePointer();
+  sendRemoteControl({ type: 'button', button: ['left', 'middle', 'right'][event.button], down: false });
+});
+$('remote-screen').addEventListener('pointercancel', (event) => {
+  if (event.button < 0 || event.button > 2) return;
+  flushRemotePointer();
+  sendRemoteControl({ type: 'button', button: ['left', 'middle', 'right'][event.button], down: false });
+});
+$('remote-screen').addEventListener('contextmenu', (event) => event.preventDefault());
+$('remote-screen').addEventListener('wheel', (event) => {
+  event.preventDefault();
+  sendRemoteControl({ type: 'scroll', deltaY: Math.sign(event.deltaY) });
+}, { passive: false });
+$('remote-screen').addEventListener('keydown', (event) => {
+  if (['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'].includes(event.code) ||
+    event.repeat || !event.code) return;
+  event.preventDefault();
+  sendRemoteControl({
+    type: 'key',
+    code: event.code,
+    modifiers: [
+      ...(event.shiftKey ? ['shift'] : []),
+      ...(event.ctrlKey ? ['control'] : []),
+      ...(event.altKey ? ['alt'] : []),
+      ...(event.metaKey ? ['meta'] : [])
+    ]
+  });
+});
+window.addEventListener('blur', () => {
+  for (const button of ['left', 'middle', 'right']) {
+    sendRemoteControl({ type: 'button', button, down: false });
+  }
+});
+$('accept-remote-session').addEventListener('click', acceptRemoteSession);
+$('decline-remote-session').addEventListener('click', async () => {
+  const sessionId = localRemoteSessionId;
+  localRemoteSessionId = undefined;
+  $('slave-remote-request').classList.add('hidden');
+  try {
+    if (sessionId) await window.hcc.respondRemoteSession({ sessionId, accepted: false });
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+$('stop-local-remote-session').addEventListener('click', () => stopLocalScreenShare(true));
 $('copy-fingerprint').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText($('master-fingerprint').textContent);
@@ -303,6 +732,26 @@ $('slave-startup').addEventListener('change', async (event) => {
 });
 
 window.hcc.onDevicesChanged(renderDevices);
+window.hcc.onMastersDiscovered(renderDiscoveredMasters);
+window.hcc.onRemoteSessionRequest((request) => {
+  if (!state || state.role !== 'slave' || typeof request.sessionId !== 'string') return;
+  localRemoteSessionId = request.sessionId;
+  $('slave-remote-requester').textContent = `HCC Remote administrator ${request.masterUsername || ''} requests an attended session`;
+  $('slave-remote-request').classList.remove('hidden');
+});
+window.hcc.onRemoteSessionEnded((session) => {
+  if (!state) return;
+  if (state.role === 'slave' &&
+    (!session.sessionId || session.sessionId === localRemoteSessionId)) {
+    stopLocalScreenShare(false);
+  }
+  if (state.role === 'master' && remoteSession && session.sessionId === remoteSession.id) {
+    pollRemoteSession();
+  }
+});
+window.hcc.onDiscoveryError((message) => {
+  $('discovery-status').textContent = message;
+});
 window.hcc.onConnectionStatus((status) => {
   if (!state || state.role !== 'slave') return;
   const element = $('slave-connection');

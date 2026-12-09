@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self';">
+    <title>HCC Remote session is active</title>
+    <link rel="stylesheet" href="remote-indicator.css">
+  </head>
+  <body>
+    <main>
+      <div>
+        <strong>SCREEN SHARING AND REMOTE CONTROL ACTIVE</strong>
+        <p id="indicator-description">Your screen is visible to the lab administrator.</p>
+        <small>You can stop this session at any time.</small>
+      </div>
+      <button id="stop-sharing" type="button">Stop sharing</button>
+    </main>
+    <script src="remote-indicator.js"></script>
+  </body>
+</html>
