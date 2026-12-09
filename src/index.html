@@ -126,6 +126,7 @@
           <div class="dashboard-grid">
             <section class="card device-card">
               <div class="section-heading"><div><h3>Lab computers</h3><span id="device-count" class="muted">0 computers</span></div><button id="refresh-devices" class="icon-button" title="Refresh" type="button">↻</button></div>
+              <p class="device-control-notice">Screen sharing starts only after local approval. Lock and power-off commands target one selected PC; Windows shutdown starts after 60 seconds.</p>
               <div id="device-list" class="device-list"></div>
             </section>
             <section class="card actions-card">
@@ -146,6 +147,10 @@
           <section class="card session-log-card">
             <div class="section-heading"><div><h3>Remote session history</h3><span class="muted">Recent requests, approvals, and session endings</span></div></div>
             <div id="remote-session-log" class="remote-session-log"></div>
+          </section>
+          <section class="card session-log-card">
+            <div class="section-heading"><div><h3>Computer actions</h3><span class="muted">Recent lock and power-off requests</span></div></div>
+            <div id="device-action-log" class="remote-session-log"></div>
           </section>
         </section>
 

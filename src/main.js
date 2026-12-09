@@ -5,6 +5,7 @@ const { createMasterServer } = require('./master-server');
 const { enroll, connect, pinnedRequest } = require('./device-client');
 const { createMasterDiscoveryResponder, discoverMasters } = require('./discovery');
 const { applyRemoteControl, releaseRemoteButtons } = require('./remote-control');
+const { runSystemAction } = require('./system-actions');
 const { readJson, writeJson } = require('./store');
 
 let mainWindow;
@@ -164,7 +165,8 @@ async function startMaster() {
     masterServer = createMasterServer({
       ...getMasterPaths(),
       host: getLanAddress(),
-      onDevicesChanged: (devices) => send('devices-changed', devices)
+      onDevicesChanged: (devices) => send('devices-changed', devices),
+      onDeviceActionResult: (result) => send('device-action-result', result)
     });
   }
   const server = await masterServer.start();
@@ -274,6 +276,23 @@ ipcMain.handle('send-announcement', async (_event, input) => {
     { message: input.message },
     input.token
   );
+});
+
+ipcMain.handle('request-device-action', async (_event, input) => {
+  const server = await startMaster();
+  const route = `/api/devices/${encodeURIComponent(input.deviceId)}/actions`;
+  return pinnedRequest(
+    masterEndpoint(server, route),
+    server.fingerprint,
+    'POST',
+    { action: input.action },
+    input.token
+  );
+});
+
+ipcMain.handle('get-device-action-log', async (_event, token) => {
+  const server = await startMaster();
+  return pinnedRequest(masterEndpoint(server, '/api/device-actions'), server.fingerprint, 'GET', undefined, token);
 });
 
 ipcMain.handle('request-remote-session', async (_event, input) => {
@@ -444,6 +463,46 @@ function startDevice(device) {
         applyRemoteControl(message.input);
       } catch (error) {
         send('app-error', `Remote control failed: ${error.message}`);
+      }
+    },
+    onDeviceAction: async (message) => {
+      if (!/^[0-9a-f-]{36}$/i.test(message.requestId) ||
+        !['lock-screen', 'power-off'].includes(message.action)) return;
+      if (message.action === 'power-off') {
+        send('device-action-notice', {
+          action: message.action,
+          message: process.platform === 'win32'
+            ? 'The master scheduled this computer to shut down in 60 seconds.'
+            : 'The master requested that this computer shut down.'
+        });
+      } else {
+        send('device-action-notice', {
+          action: message.action,
+          message: 'The master locked this computer.'
+        });
+      }
+      try {
+        const result = await runSystemAction(message.action);
+        deviceConnection.sendMessage({
+          type: 'device-action-result',
+          requestId: message.requestId,
+          action: message.action,
+          status: 'succeeded',
+          message: result.scheduledInSeconds
+            ? `Shutdown scheduled in ${result.scheduledInSeconds} seconds.`
+            : result.action === 'power-off'
+              ? 'Shutdown request sent to macOS.'
+              : 'Action completed.'
+        });
+      } catch (error) {
+        deviceConnection.sendMessage({
+          type: 'device-action-result',
+          requestId: message.requestId,
+          action: message.action,
+          status: 'failed',
+          message: error.message
+        });
+        send('app-error', `Could not complete the master-requested action: ${error.message}`);
       }
     }
   });

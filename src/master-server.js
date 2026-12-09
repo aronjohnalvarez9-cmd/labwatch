@@ -15,6 +15,8 @@ const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const REMOTE_APPROVAL_TTL_MS = 60 * 1000;
 const MAX_REMOTE_FRAME_BYTES = 512 * 1024;
 const MAX_REMOTE_LOG_ENTRIES = 200;
+const MAX_DEVICE_ACTION_LOG_ENTRIES = 100;
+const DEVICE_ACTION_TIMEOUT_MS = 60 * 1000;
 
 function sendJson(response, status, value) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
@@ -47,14 +49,23 @@ function readBody(request) {
   });
 }
 
-function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.0.1', onDevicesChanged = () => {} }) {
+function createMasterServer({
+  dataPath,
+  certificatePath,
+  keyPath,
+  host = '127.0.0.1',
+  onDevicesChanged = () => {},
+  onDeviceActionResult = () => {}
+}) {
   const database = readJson(dataPath, { admin: null, devices: [], pairingCodes: [] });
   database.devices = Array.isArray(database.devices) ? database.devices : [];
   database.pairingCodes = Array.isArray(database.pairingCodes) ? database.pairingCodes : [];
   database.remoteSessionLog = Array.isArray(database.remoteSessionLog) ? database.remoteSessionLog : [];
+  database.deviceActionLog = Array.isArray(database.deviceActionLog) ? database.deviceActionLog : [];
   const sessions = new Map();
   const onlineDevices = new Map();
   const failureWindows = new Map();
+  const deviceActionTimers = new Map();
   let remoteSession;
   let fingerprint;
   let server;
@@ -143,6 +154,39 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
       lastSeen,
       online: onlineDevices.has(id)
     })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  function publicDeviceAction(action) {
+    return {
+      requestId: action.requestId,
+      deviceId: action.deviceId,
+      deviceName: action.deviceName,
+      username: action.username,
+      action: action.action,
+      status: action.status,
+      message: action.message || null,
+      requestedAt: action.requestedAt,
+      completedAt: action.completedAt || null
+    };
+  }
+
+  function logDeviceAction(action) {
+    database.deviceActionLog.push(action);
+    database.deviceActionLog = database.deviceActionLog.slice(-MAX_DEVICE_ACTION_LOG_ENTRIES);
+    persist();
+  }
+
+  function finishDeviceAction(requestId, device, actionName, status, message) {
+    const action = database.deviceActionLog.find((entry) => entry.requestId === requestId);
+    if (!action || action.status !== 'pending' || action.deviceId !== device.id ||
+      action.action !== actionName) return;
+    clearTimeout(deviceActionTimers.get(requestId));
+    deviceActionTimers.delete(requestId);
+    action.status = status;
+    action.message = typeof message === 'string' ? message.slice(0, 240) : null;
+    action.completedAt = new Date().toISOString();
+    persist();
+    onDeviceActionResult(publicDeviceAction(action));
   }
 
   async function handleRequest(request, response) {
@@ -257,6 +301,65 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
       if (request.method === 'GET' && url.pathname === '/api/devices') {
         if (!getAdminSession(request)) return sendJson(response, 401, { error: 'Sign in again to continue.' });
         return sendJson(response, 200, { devices: publicDevices() });
+      }
+
+      const deviceActionMatch = url.pathname.match(/^\/api\/devices\/([0-9a-f-]{36})\/actions$/i);
+      if (deviceActionMatch && request.method === 'POST') {
+        const admin = getAdminSession(request);
+        if (!admin) return sendJson(response, 401, { error: 'Sign in again to continue.' });
+        const body = await readBody(request);
+        if (!body || typeof body !== 'object' || !['lock-screen', 'power-off'].includes(body.action)) {
+          return sendJson(response, 400, { error: 'Choose a supported action: lock screen or power off.' });
+        }
+        const device = database.devices.find((entry) => entry.id === deviceActionMatch[1]);
+        const socket = device && onlineDevices.get(device.id);
+        if (!device || !socket || socket.readyState !== WebSocket.OPEN) {
+          return sendJson(response, 409, { error: 'This lab computer is offline.' });
+        }
+        if (!/^(win32|darwin)\b/i.test(device.platform)) {
+          return sendJson(response, 400, { error: 'Lock and power-off actions are supported on Windows and macOS lab computers only.' });
+        }
+        if (remoteSession && remoteSession.deviceId === device.id &&
+          ['pending', 'active'].includes(remoteSession.status)) {
+          return sendJson(response, 409, { error: 'End the attended screen session before sending a computer action.' });
+        }
+        if (database.deviceActionLog.some((entry) => entry.deviceId === device.id && entry.status === 'pending')) {
+          return sendJson(response, 409, { error: 'A computer action is already waiting for this lab PC.' });
+        }
+        const action = {
+          requestId: crypto.randomUUID(),
+          deviceId: device.id,
+          deviceName: device.name,
+          username: admin.username,
+          action: body.action,
+          status: 'pending',
+          requestedAt: new Date().toISOString()
+        };
+        logDeviceAction(action);
+        const timer = setTimeout(() => {
+          finishDeviceAction(action.requestId, device, action.action, 'unconfirmed', 'The lab PC did not confirm the action.');
+        }, DEVICE_ACTION_TIMEOUT_MS);
+        deviceActionTimers.set(action.requestId, timer);
+        try {
+          socket.send(JSON.stringify({
+            type: 'device-action',
+            requestId: action.requestId,
+            action: action.action
+          }), (error) => {
+            if (error) finishDeviceAction(action.requestId, device, action.action, 'failed', 'Could not deliver the action to the lab PC.');
+          });
+        } catch {
+          finishDeviceAction(action.requestId, device, action.action, 'failed', 'Could not deliver the action to the lab PC.');
+          return sendJson(response, 409, { error: 'Could not deliver the action to the lab PC.' });
+        }
+        return sendJson(response, 202, { action: publicDeviceAction(action) });
+      }
+
+      if (request.method === 'GET' && url.pathname === '/api/device-actions') {
+        if (!getAdminSession(request)) return sendJson(response, 401, { error: 'Sign in again to continue.' });
+        return sendJson(response, 200, {
+          actions: database.deviceActionLog.slice(-30).reverse().map(publicDeviceAction)
+        });
       }
 
       if (request.method === 'POST' && url.pathname === '/api/remote-sessions') {
@@ -455,6 +558,19 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
           } catch {
             return;
           }
+          if (message.type === 'device-action-result' &&
+            typeof message.requestId === 'string' &&
+            ['lock-screen', 'power-off'].includes(message.action) &&
+            ['succeeded', 'failed'].includes(message.status)) {
+            finishDeviceAction(
+              message.requestId,
+              device,
+              message.action,
+              message.status,
+              message.message
+            );
+            return;
+          }
           if (!remoteSession || message.sessionId !== remoteSession.id ||
             remoteSession.deviceId !== device.id) return;
           if (message.type === 'remote-session-accepted' && remoteSession.status === 'pending') {
@@ -502,6 +618,17 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
           socket.on('close', () => {
             if (onlineDevices.get(device.id) === socket) {
               onlineDevices.delete(device.id);
+              for (const action of database.deviceActionLog) {
+                if (action.deviceId === device.id && action.status === 'pending') {
+                  finishDeviceAction(
+                    action.requestId,
+                    device,
+                    action.action,
+                    'unconfirmed',
+                    'The lab PC disconnected before confirming the action.'
+                  );
+                }
+              }
               if (remoteSession && remoteSession.deviceId === device.id) {
                 endRemoteSession('disconnected', 'The lab computer disconnected.', false);
               }
@@ -536,6 +663,19 @@ function createMasterServer({ dataPath, certificatePath, keyPath, host = '127.0.
   async function stop() {
     if (!server) return;
     clearInterval(heartbeatInterval);
+    let hasPendingActions = false;
+    for (const action of database.deviceActionLog) {
+      if (action.status !== 'pending') continue;
+      clearTimeout(deviceActionTimers.get(action.requestId));
+      deviceActionTimers.delete(action.requestId);
+      action.status = 'unconfirmed';
+      action.message = 'Master server stopped before the lab PC confirmed the action.';
+      action.completedAt = new Date().toISOString();
+      hasPendingActions = true;
+    }
+    if (hasPendingActions) persist();
+    for (const timer of deviceActionTimers.values()) clearTimeout(timer);
+    deviceActionTimers.clear();
     endRemoteSession('ended', 'Master server stopped.');
     for (const socket of onlineDevices.values()) socket.close(1001, 'Master shutting down');
     onlineDevices.clear();

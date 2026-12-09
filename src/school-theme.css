@@ -1475,3 +1475,62 @@ footer * {
     transition-duration: .01ms !important;
   }
 }
+
+.device-control-notice {
+  margin: -4px 0 12px;
+  color: var(--campus-muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.device-row {
+  flex-wrap: wrap;
+}
+
+.device-actions {
+  display: flex;
+  flex: 0 0 100%;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-left: 45px;
+}
+
+.device-action-button {
+  border: 1px solid rgb(255 212 71 / 62%);
+  border-radius: 7px;
+  padding: 7px 9px;
+  background: #164783;
+  color: var(--campus-white);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.device-action-button:hover {
+  background: #205a9c;
+}
+
+.device-action-button:focus-visible {
+  outline: 3px solid var(--campus-yellow);
+  outline-offset: 2px;
+}
+
+.device-action-button.power-off-button {
+  border-color: #ff9a9a;
+  background: #713e52;
+}
+
+.device-action-button.power-off-button:hover {
+  background: #91495d;
+}
+
+.device-action-button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+#device-action-log .remote-session-log-row span {
+  overflow-wrap: anywhere;
+}

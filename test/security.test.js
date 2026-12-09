@@ -7,6 +7,17 @@ const { hashPassword, verifyPassword, sha256, verifySha256, sameFingerprint } = 
 const { normalizeBaseUrl, pinnedRequest, enroll, connect } = require('../src/device-client');
 const { createMasterServer } = require('../src/master-server');
 
+async function waitForActionStatus(base, fingerprint, token, requestId, status) {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    const result = await pinnedRequest(`${base}/api/device-actions`, fingerprint, 'GET', undefined, token);
+    const action = result.actions.find((entry) => entry.requestId === requestId);
+    if (action && action.status === status) return action;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`Device action did not reach status ${status}`);
+}
+
 test('master password hashes verify without storing the password', () => {
   const credentials = hashPassword('a sufficiently long password');
   assert.notEqual(credentials.hash, 'a sufficiently long password');
@@ -44,13 +55,16 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
   const master = createMasterServer({
     dataPath: path.join(directory, 'master.json'),
     certificatePath: path.join(directory, 'master-cert.pem'),
-    keyPath: path.join(directory, 'master-key.pem')
+    keyPath: path.join(directory, 'master-key.pem'),
+    onDeviceActionResult: (result) => resolveDeviceActionResult && resolveDeviceActionResult(result)
   });
   let stopDevice;
   let deviceConnection;
   let resolveAnnouncement;
   let resolveRemoteRequest;
   let resolveRemoteControl;
+  let resolveDeviceAction;
+  let resolveDeviceActionResult;
   try {
     const { port, fingerprint } = await master.start();
     const repeatedStart = await master.start();
@@ -125,7 +139,8 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
         },
         onAnnouncement: resolveAnnouncement,
         onRemoteSessionRequest: (message) => resolveRemoteRequest(message),
-        onRemoteControl: (message) => resolveRemoteControl(message)
+        onRemoteControl: (message) => resolveRemoteControl(message),
+        onDeviceAction: (message) => resolveDeviceAction(message)
       });
       stopDevice = () => deviceConnection.stop();
     });
@@ -139,6 +154,59 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
       };
       check();
     });
+    await assert.rejects(
+      pinnedRequest(
+        `${base}/api/devices/${device.deviceId}/actions`,
+        fingerprint,
+        'POST',
+        { action: 'lock-screen' },
+        'invalid-session'
+      ),
+      /Sign in again/
+    );
+    await assert.rejects(
+      pinnedRequest(`${base}/api/device-actions`, fingerprint, 'GET', undefined, 'invalid-session'),
+      /Sign in again/
+    );
+    await assert.rejects(
+      pinnedRequest(
+        `${base}/api/devices/${device.deviceId}/actions`,
+        fingerprint,
+        'POST',
+        { action: 'arbitrary-command' },
+        login.token
+      ),
+      /Choose a supported action/
+    );
+    const lockRequest = new Promise((resolve) => { resolveDeviceAction = resolve; });
+    const lockResponse = await pinnedRequest(
+      `${base}/api/devices/${device.deviceId}/actions`,
+      fingerprint,
+      'POST',
+      { action: 'lock-screen' },
+      login.token
+    );
+    assert.equal(lockResponse.action.status, 'pending');
+    const lockMessage = await lockRequest;
+    assert.equal(lockMessage.action, 'lock-screen');
+    const lockResultPromise = new Promise((resolve) => { resolveDeviceActionResult = resolve; });
+    deviceConnection.sendMessage({
+      type: 'device-action-result',
+      requestId: lockMessage.requestId,
+      action: lockMessage.action,
+      status: 'succeeded',
+      message: 'Action completed.'
+    });
+    assert.equal((await lockResultPromise).status, 'succeeded');
+    const completedLock = await waitForActionStatus(
+      base,
+      fingerprint,
+      login.token,
+      lockMessage.requestId,
+      'succeeded'
+    );
+    assert.equal(completedLock.deviceName, 'Lab PC 01');
+
     const remoteRequest = new Promise((resolve) => { resolveRemoteRequest = resolve; });
     const remoteRequestResponse = await pinnedRequest(
       `${base}/api/remote-sessions`,
@@ -184,6 +252,16 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
       login.token
     );
     assert.equal(frameResponse.frame, Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64'));
+    await assert.rejects(
+      pinnedRequest(
+        `${base}/api/devices/${device.deviceId}/actions`,
+        fingerprint,
+        'POST',
+        { action: 'lock-screen' },
+        login.token
+      ),
+      /End the attended screen session/
+    );
     await pinnedRequest(
       `${base}/api/remote-sessions/${activeSession.id}/control`,
       fingerprint,
@@ -200,8 +278,37 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
       login.token
     );
     assert.equal(stoppedSession.session.status, 'ended');
+    const powerOffRequest = new Promise((resolve) => { resolveDeviceAction = resolve; });
+    const powerOffResponse = await pinnedRequest(
+      `${base}/api/devices/${device.deviceId}/actions`,
+      fingerprint,
+      'POST',
+      { action: 'power-off' },
+      login.token
+    );
+    const powerOffMessage = await powerOffRequest;
+    assert.equal(powerOffResponse.action.action, 'power-off');
+    assert.equal(powerOffMessage.action, 'power-off');
+    const powerOffResultPromise = new Promise((resolve) => { resolveDeviceActionResult = resolve; });
+    deviceConnection.sendMessage({
+      type: 'device-action-result',
+      requestId: powerOffMessage.requestId,
+      action: powerOffMessage.action,
+      status: 'succeeded',
+      message: 'Shutdown scheduled in 60 seconds.'
+    });
+    assert.equal((await powerOffResultPromise).status, 'succeeded');
+    await waitForActionStatus(
+      base,
+      fingerprint,
+      login.token,
+      powerOffMessage.requestId,
+      'succeeded'
+    );
     const remoteSessionLog = await pinnedRequest(`${base}/api/remote-session-log`, fingerprint, 'GET', undefined, login.token);
     assert.deepEqual(remoteSessionLog.entries.map((entry) => entry.event), ['ended', 'accepted', 'requested']);
+    const deviceActionLog = await pinnedRequest(`${base}/api/device-actions`, fingerprint, 'GET', undefined, login.token);
+    assert.deepEqual(deviceActionLog.actions.map((entry) => entry.action), ['power-off', 'lock-screen']);
     const announcementSend = await pinnedRequest(`${base}/api/announcements`, fingerprint, 'POST', {
       message: 'Please begin class.'
     }, login.token);

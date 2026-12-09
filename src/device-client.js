@@ -82,7 +82,8 @@ function connect({
   onAnnouncement,
   onRemoteSessionRequest = () => {},
   onRemoteSessionEnded = () => {},
-  onRemoteControl = () => {}
+  onRemoteControl = () => {},
+  onDeviceAction = () => {}
 }) {
   let stopped = false;
   let socket;
@@ -119,6 +120,7 @@ function connect({
         if (message.type === 'remote-session-request' && typeof message.sessionId === 'string') onRemoteSessionRequest(message);
         if (message.type === 'remote-session-ended' && typeof message.sessionId === 'string') onRemoteSessionEnded(message);
         if (message.type === 'remote-control' && typeof message.sessionId === 'string') onRemoteControl(message);
+        if (message.type === 'device-action' && typeof message.requestId === 'string') onDeviceAction(message);
       } catch {
         onStatus({ connected: false, error: 'Received an invalid message from master.' });
       }

@@ -80,13 +80,35 @@ function renderDevices(devices) {
     status.append(dot, document.createTextNode(device.online ? 'Online' : 'Offline'));
     row.append(icon, info, status);
     if (device.online && masterToken) {
+      const actions = document.createElement('div');
+      actions.className = 'device-actions';
       const request = document.createElement('button');
       request.type = 'button';
       request.className = 'remote-request-button';
       request.textContent = 'Request screen access';
       request.disabled = remoteSession && ['pending', 'active'].includes(remoteSession.status);
       request.addEventListener('click', () => requestRemoteSession(device));
-      row.append(request);
+      const lock = document.createElement('button');
+      lock.type = 'button';
+      lock.className = 'device-action-button';
+      lock.textContent = 'Lock screen';
+      const supportsDeviceActions = /^(win32|darwin)\b/i.test(device.platform);
+      lock.disabled = !supportsDeviceActions ||
+        (remoteSession && remoteSession.deviceId === device.id &&
+          ['pending', 'active'].includes(remoteSession.status));
+      if (!supportsDeviceActions) {
+        lock.title = 'Lock and power-off actions are supported on Windows and macOS only.';
+      }
+      lock.addEventListener('click', () => requestDeviceAction(device, 'lock-screen'));
+      const powerOff = document.createElement('button');
+      powerOff.type = 'button';
+      powerOff.className = 'device-action-button power-off-button';
+      powerOff.textContent = 'Power off';
+      powerOff.disabled = lock.disabled;
+      if (!supportsDeviceActions) powerOff.title = lock.title;
+      powerOff.addEventListener('click', () => requestDeviceAction(device, 'power-off'));
+      actions.append(request, lock, powerOff);
+      row.append(actions);
     }
     list.append(row);
   }
@@ -149,10 +171,63 @@ function renderRemoteSessionLog(entries) {
   }
 }
 
+function renderDeviceActionLog(entries) {
+  const list = $('device-action-log');
+  list.replaceChildren();
+  if (!entries.length) {
+    const empty = document.createElement('p');
+    empty.className = 'muted';
+    empty.textContent = 'No lock or power-off actions have been requested.';
+    list.append(empty);
+    return;
+  }
+  for (const entry of entries) {
+    const row = document.createElement('div');
+    row.className = 'remote-session-log-row';
+    const text = document.createElement('span');
+    const action = entry.action === 'power-off' ? 'Power off' : 'Lock screen';
+    text.textContent = `${entry.deviceName} · ${action} · ${entry.status}${entry.message ? ` · ${entry.message}` : ''}`;
+    const time = document.createElement('time');
+    time.dateTime = entry.completedAt || entry.requestedAt;
+    time.textContent = new Date(entry.completedAt || entry.requestedAt).toLocaleString();
+    row.append(text, time);
+    list.append(row);
+  }
+}
+
 async function refreshRemoteSessionLog() {
   try {
     const result = await window.hcc.getRemoteSessionLog(masterToken);
     renderRemoteSessionLog(result.entries);
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function refreshDeviceActionLog() {
+  try {
+    const result = await window.hcc.getDeviceActionLog(masterToken);
+    renderDeviceActionLog(result.actions);
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function requestDeviceAction(device, action) {
+  const label = action === 'power-off' ? 'power off' : 'lock';
+  const shutdownTiming = /darwin/i.test(device.platform) ? 'when macOS accepts the request' : 'in 60 seconds';
+  if (action === 'power-off' &&
+    !window.confirm(`Power off ${device.name}? The computer will shut down ${shutdownTiming}. This request does not require confirmation on the lab PC.`)) return;
+  if (action === 'lock-screen' &&
+    !window.confirm(`Lock ${device.name}? The lab computer will need to be unlocked locally.`)) return;
+  try {
+    await window.hcc.requestDeviceAction({
+      token: masterToken,
+      deviceId: device.id,
+      action
+    });
+    toast(`${label} request sent to ${device.name}.`);
+    await refreshDeviceActionLog();
   } catch (error) {
     toast(error.message, true);
   }
@@ -536,6 +611,7 @@ $('master-login-form').addEventListener('submit', async (event) => {
     show('master-dashboard');
     await refreshDevices();
     await refreshRemoteSessionLog();
+    await refreshDeviceActionLog();
     const currentSession = await window.hcc.getRemoteSession(masterToken);
     if (currentSession.session && ['pending', 'active'].includes(currentSession.session.status)) {
       startRemoteSessionPolling(currentSession.session);
@@ -732,6 +808,17 @@ $('slave-startup').addEventListener('change', async (event) => {
 });
 
 window.hcc.onDevicesChanged(renderDevices);
+window.hcc.onDeviceActionResult((result) => {
+  if (!state || state.role !== 'master') return;
+  const action = result.action === 'power-off' ? 'Power off' : 'Lock screen';
+  toast(`${action} on ${result.deviceName}: ${result.status}${result.message ? ` — ${result.message}` : ''}`,
+    result.status !== 'succeeded');
+  refreshDeviceActionLog();
+  refreshDevices();
+});
+window.hcc.onDeviceActionNotice((notice) => {
+  if (state && state.role === 'slave') toast(notice.message);
+});
 window.hcc.onMastersDiscovered(renderDiscoveredMasters);
 window.hcc.onRemoteSessionRequest((request) => {
   if (!state || state.role !== 'slave' || typeof request.sessionId !== 'string') return;
@@ -805,5 +892,8 @@ window.hcc.getState().then(async (result) => {
 });
 
 setInterval(() => {
-  if (masterToken && state && state.role === 'master' && !$('master-dashboard').classList.contains('hidden')) refreshDevices();
+  if (masterToken && state && state.role === 'master' && !$('master-dashboard').classList.contains('hidden')) {
+    refreshDevices();
+    refreshDeviceActionLog();
+  }
 }, 15000);
