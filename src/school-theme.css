@@ -1534,3 +1534,305 @@ footer * {
 #device-action-log .remote-session-log-row span {
   overflow-wrap: anywhere;
 }
+
+.monitor-dashboard {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid rgb(137 174 222 / 36%);
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse at 92% 0, rgb(40 116 216 / 18%), transparent 32rem),
+    #102d62;
+  box-shadow: 0 18px 42px rgb(0 9 28 / 30%);
+}
+
+.monitor-heading {
+  align-items: flex-end;
+  margin: 0;
+  padding: 8px 4px 2px;
+}
+
+.monitor-heading .eyebrow {
+  margin-bottom: 8px;
+}
+
+.monitor-heading h2 {
+  margin-bottom: 4px;
+  font-size: 30px;
+}
+
+.monitor-summary {
+  margin: 0;
+  color: #b9c9e2;
+  font-size: 13px;
+}
+
+.monitor-dashboard > .info-card {
+  margin: 0;
+  border: 1px solid rgb(137 174 222 / 36%);
+  border-radius: 10px;
+  background: #173b76;
+}
+
+.monitor-dashboard > .remote-session,
+.monitor-dashboard > .session-log-card,
+.monitor-dashboard > .recovery-settings,
+.monitor-dashboard > .connection-card,
+.monitor-device-card,
+.monitor-dashboard .actions-card {
+  margin: 0;
+  border: 1px solid rgb(137 174 222 / 34%);
+  border-radius: 13px;
+  background: #15386f;
+  box-shadow: inset 0 1px rgb(255 255 255 / 4%);
+}
+
+.monitor-dashboard-grid {
+  grid-template-columns: minmax(0, 1.8fr) minmax(260px, 1fr);
+  gap: 16px;
+}
+
+.monitor-device-card {
+  min-width: 0;
+  padding: 18px;
+}
+
+.monitor-device-card > .section-heading {
+  margin-bottom: 8px;
+}
+
+.monitor-device-card > .section-heading h3 {
+  font-size: 16px;
+}
+
+.monitor-device-card .muted {
+  color: #b9c9e2;
+}
+
+.monitor-device-card .device-control-notice {
+  margin: 0 0 14px;
+  font-size: 11px;
+}
+
+.monitor-device-card .device-list {
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 12px;
+}
+
+.monitor-device-card .device-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  align-content: start;
+  padding: 10px;
+  border: 1px solid rgb(137 174 222 / 38%);
+  border-radius: 13px;
+  background: #173d79;
+  transition: border-color .16s ease, transform .16s ease, background-color .16s ease;
+}
+
+.monitor-device-card .device-row:hover {
+  transform: translateY(-2px);
+  border-color: rgb(255 212 71 / 75%);
+  background: #1a447f;
+}
+
+.monitor-preview {
+  display: grid;
+  min-height: 112px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #c3d0e3;
+  border-radius: 9px;
+  background: #e9eff8;
+  color: #18345e;
+}
+
+.monitor-preview::before {
+  width: 100%;
+  height: 8px;
+  align-self: start;
+  background:
+    radial-gradient(circle, #7188a9 2px, transparent 3px) 7px center / 10px 8px repeat-x,
+    #cbd6e7;
+  content: "";
+}
+
+.monitor-preview-message {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 6px 8px 14px;
+  text-align: center;
+}
+
+.monitor-preview-mark {
+  color: #456b9f;
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.monitor-preview-message strong {
+  font-size: 11px;
+}
+
+.monitor-preview-message small {
+  max-width: 180px;
+  color: #586d8d;
+  font-size: 9px;
+  line-height: 1.35;
+}
+
+.monitor-preview.offline {
+  border-color: rgb(137 174 222 / 25%);
+  background: #20385d;
+  color: #d3deef;
+}
+
+.monitor-preview.offline::before {
+  background:
+    radial-gradient(circle, #667d9e 2px, transparent 3px) 7px center / 10px 8px repeat-x,
+    #2a4268;
+}
+
+.monitor-preview.offline .monitor-preview-mark,
+.monitor-preview.offline .monitor-preview-message small {
+  color: #b9c9e2;
+}
+
+.monitor-preview.sharing {
+  border-color: #53dfa7;
+}
+
+.monitor-preview.sharing .monitor-preview-mark {
+  color: #208b69;
+}
+
+.monitor-device-card .device-icon {
+  display: none;
+}
+
+.monitor-device-details {
+  display: flex;
+  min-width: 0;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.monitor-device-details .device-info {
+  min-width: 0;
+}
+
+.monitor-device-card .device-info strong {
+  font-size: 12px;
+}
+
+.monitor-device-card .device-info small {
+  display: block;
+  margin-top: 3px;
+  color: #b9c9e2;
+  font-size: 9px;
+}
+
+.monitor-device-card .device-state {
+  flex: 0 0 auto;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 20px;
+  background: rgb(255 255 255 / 9%);
+  font-size: 9px;
+}
+
+.monitor-device-card .device-state.online {
+  background: rgb(83 223 167 / 16%);
+  color: #9af0ce;
+}
+
+.monitor-device-card .device-state.offline {
+  color: #d3deef;
+}
+
+.monitor-device-card .device-state .dot {
+  width: 6px;
+  height: 6px;
+}
+
+.monitor-device-card .device-actions {
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 0;
+}
+
+.monitor-device-card .remote-request-button,
+.monitor-device-card .device-action-button {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 6px;
+  font-size: 9px;
+  text-align: center;
+}
+
+.monitor-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 15px;
+  color: #c6d5eb;
+  font-size: 10px;
+}
+
+.monitor-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f0bf3f;
+}
+
+.legend-dot.online {
+  background: #53dfa7;
+}
+
+.legend-dot.offline {
+  background: #9aa8bd;
+}
+
+.monitor-dashboard > .recovery-settings,
+.monitor-dashboard > .connection-card {
+  padding: 16px;
+}
+
+@media (max-width: 950px) {
+  .monitor-dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .monitor-dashboard {
+    gap: 12px;
+    padding: 12px;
+    border-radius: 13px;
+  }
+
+  .monitor-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .monitor-heading h2 {
+    font-size: 25px;
+  }
+
+  .monitor-device-card {
+    padding: 12px;
+  }
+}

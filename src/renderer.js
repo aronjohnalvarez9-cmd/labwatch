@@ -51,7 +51,9 @@ function formatSeen(value) {
 }
 
 function renderDevices(devices) {
-  $('device-count').textContent = `${devices.length} ${devices.length === 1 ? 'computer' : 'computers'}`;
+  const onlineCount = devices.filter((device) => device.online).length;
+  const computerLabel = devices.length === 1 ? 'computer' : 'computers';
+  $('device-count').textContent = `${devices.length} ${computerLabel} · ${onlineCount} online · Screen access requires local approval`;
   const list = $('device-list');
   list.replaceChildren();
   if (!devices.length) {
@@ -64,6 +66,30 @@ function renderDevices(devices) {
   for (const device of devices) {
     const row = document.createElement('div');
     row.className = 'device-row';
+    const preview = document.createElement('div');
+    const sessionActive = remoteSession && remoteSession.deviceId === device.id && remoteSession.status === 'active';
+    preview.className = `monitor-preview${device.online ? '' : ' offline'}${sessionActive ? ' sharing' : ''}`;
+    preview.setAttribute('aria-label', sessionActive
+      ? 'Screen sharing is active with local approval'
+      : device.online
+        ? 'Screen is not shared; local approval is required'
+        : 'Computer is offline; no screen signal');
+    const previewContent = document.createElement('div');
+    previewContent.className = 'monitor-preview-message';
+    const previewMark = document.createElement('span');
+    previewMark.className = 'monitor-preview-mark';
+    previewMark.setAttribute('aria-hidden', 'true');
+    previewMark.textContent = sessionActive ? '●' : device.online ? '▣' : '—';
+    const previewLabel = document.createElement('strong');
+    previewLabel.textContent = sessionActive ? 'Session approved' : device.online ? 'Screen not shared' : 'No signal';
+    const previewHelp = document.createElement('small');
+    previewHelp.textContent = sessionActive
+      ? 'Live view is shown in the session panel'
+      : device.online
+        ? 'Request access; user approval required'
+        : 'Reconnects automatically when available';
+    previewContent.append(previewMark, previewLabel, previewHelp);
+    preview.append(previewContent);
     const icon = document.createElement('div');
     icon.className = 'device-icon';
     icon.textContent = '▣';
@@ -78,8 +104,12 @@ function renderDevices(devices) {
     status.className = 'device-state';
     const dot = document.createElement('span');
     dot.className = `dot${device.online ? ' online' : ''}`;
+    status.classList.add(device.online ? 'online' : 'offline');
     status.append(dot, document.createTextNode(device.online ? 'Online' : 'Offline'));
-    row.append(icon, info, status);
+    const details = document.createElement('div');
+    details.className = 'monitor-device-details';
+    details.append(info, status);
+    row.append(preview, icon, details);
     if (device.online && masterToken) {
       const actions = document.createElement('div');
       actions.className = 'device-actions';

@@ -31,6 +31,8 @@ The resulting installers will appear as assets on that GitHub release. Windows S
 
 On macOS, grant HCC Remote **Screen Recording** permission to share a display and **Accessibility** permission for remote mouse and keyboard input. On Windows, the user must still approve each session and select a display. No screen or keyboard data is sent before approval. Screen sharing does not include audio.
 
+The master dashboard uses status cards to show enrolled computers and their online state. A card does not display a screen preview unless the lab user has approved an attended session; active screen content appears in the session viewer.
+
 Lock and power-off actions are supported on Windows and macOS lab computers. macOS may require operating-system authorization for locking or shutting down; allow the Automation prompt for System Events if macOS asks. HCC Remote reports a failure if the OS does not allow the requested action. Windows shutdown includes a 60-second delay.
 
 The master starts when its user signs in so enrolled lab computers can reconnect. Each enrolled computer also opens the visible app at user sign-in by default. Both startup settings are configurable in the app. No account or password is shared with lab computers; each enrollment has its own revocable device credential, stored using the operating system’s secure storage.
