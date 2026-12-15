@@ -17,6 +17,7 @@ let deviceConnection;
 let activeDeviceRemoteSession;
 let remoteIndicatorWindow;
 let stopMasterDiscovery;
+let deviceConnectionStatus = { connected: false, error: null };
 let discoveryGeneration = 0;
 const statePath = path.join(app.getPath('userData'), 'settings.json');
 
@@ -220,6 +221,13 @@ ipcMain.handle('get-state', async () => {
       configured: Boolean(device),
       name: settings.device && settings.device.name,
       address: settings.device && settings.device.address,
+      connectionStatus: deviceConnectionStatus,
+      pendingRemoteSession: activeDeviceRemoteSession && activeDeviceRemoteSession.status === 'pending'
+        ? {
+          sessionId: activeDeviceRemoteSession.id,
+          masterUsername: activeDeviceRemoteSession.masterUsername
+        }
+        : null,
       autoStart: settings.autoStart !== false
     };
   }
@@ -424,9 +432,13 @@ ipcMain.on('remote-session-frame', (_event, input) => {
 function startDevice(device) {
   if (stopDeviceConnection) stopDeviceConnection();
   activeDeviceRemoteSession = undefined;
+  deviceConnectionStatus = { connected: false, error: null };
   deviceConnection = connect({
     ...device,
-    onStatus: (status) => send('connection-status', status),
+    onStatus: (status) => {
+      deviceConnectionStatus = status;
+      send('connection-status', status);
+    },
     onAnnouncement: (announcement) => send('announcement', announcement),
     onRemoteSessionRequest: (message) => {
       if (activeDeviceRemoteSession) {
@@ -511,6 +523,7 @@ function startDevice(device) {
 
 function openConfiguredRole() {
   const settings = loadSettings();
+  app.setLoginItemSettings({ openAtLogin: settings.autoStart !== false });
   if (settings.role === 'master') startMaster().catch((error) => send('app-error', error.message));
   if (settings.role === 'slave') {
     try {

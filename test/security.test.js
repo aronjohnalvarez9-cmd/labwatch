@@ -65,6 +65,7 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
   let resolveRemoteControl;
   let resolveDeviceAction;
   let resolveDeviceActionResult;
+  let connectionCount = 0;
   try {
     const { port, fingerprint } = await master.start();
     const repeatedStart = await master.start();
@@ -130,8 +131,11 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
         token: device.token,
         onStatus: (status) => {
           if (status.connected) {
-            clearTimeout(timeout);
-            resolve();
+            connectionCount += 1;
+            if (connectionCount === 1) {
+              clearTimeout(timeout);
+              resolve();
+            }
           } else if (status.error) {
             clearTimeout(timeout);
             reject(new Error(status.error));
@@ -362,6 +366,13 @@ test('master setup, enrollment, and dashboard authentication work over pinned HT
       /Sign in again/
     );
     assert.ok(recoveredLogin.token);
+    await master.stop();
+    await master.start();
+    const reconnectDeadline = Date.now() + 5000;
+    while ((!master.getDevices()[0] || !master.getDevices()[0].online) && Date.now() < reconnectDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(master.getDevices()[0].online, true, 'enrolled lab computer reconnects after master restart');
   } finally {
     if (stopDevice) stopDevice();
     await master.stop();

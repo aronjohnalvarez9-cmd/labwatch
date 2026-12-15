@@ -11,6 +11,7 @@ let pointerControlTimer;
 let remoteControlErrorAt = 0;
 let remoteControlQueue = Promise.resolve();
 let lastRemoteFrameAt = 0;
+let remoteSessionEventSeen = false;
 
 function show(section) {
   for (const id of sections) $(id).classList.toggle('hidden', id !== section);
@@ -146,6 +147,23 @@ function renderRemoteSession(session) {
   document.querySelectorAll('.remote-request-button').forEach((button) => {
     button.disabled = ['pending', 'active'].includes(session.status);
   });
+}
+
+function showRemoteSessionRequest(request) {
+  if (!request || typeof request.sessionId !== 'string') return;
+  localRemoteSessionId = request.sessionId;
+  $('slave-remote-requester').textContent = `HCC Remote administrator ${request.masterUsername || ''} requests an attended session`;
+  $('slave-remote-request').classList.remove('hidden');
+}
+
+function renderConnectionStatus(status) {
+  if (!state || state.role !== 'slave') return;
+  const element = $('slave-connection');
+  element.classList.toggle('connected', status.connected);
+  const label = element.querySelector('span:last-child');
+  label.textContent = status.connected
+    ? `Connected to ${state.address}`
+    : status.error || `Reconnecting to ${state.address}…`;
 }
 
 function renderRemoteSessionLog(entries) {
@@ -821,13 +839,16 @@ window.hcc.onDeviceActionNotice((notice) => {
 });
 window.hcc.onMastersDiscovered(renderDiscoveredMasters);
 window.hcc.onRemoteSessionRequest((request) => {
-  if (!state || state.role !== 'slave' || typeof request.sessionId !== 'string') return;
-  localRemoteSessionId = request.sessionId;
-  $('slave-remote-requester').textContent = `HCC Remote administrator ${request.masterUsername || ''} requests an attended session`;
-  $('slave-remote-request').classList.remove('hidden');
+  if (state && state.role !== 'slave') return;
+  remoteSessionEventSeen = true;
+  showRemoteSessionRequest(request);
 });
 window.hcc.onRemoteSessionEnded((session) => {
-  if (!state) return;
+  remoteSessionEventSeen = true;
+  if (!state) {
+    if (!session.sessionId || session.sessionId === localRemoteSessionId) stopLocalScreenShare(false);
+    return;
+  }
   if (state.role === 'slave' &&
     (!session.sessionId || session.sessionId === localRemoteSessionId)) {
     stopLocalScreenShare(false);
@@ -840,11 +861,7 @@ window.hcc.onDiscoveryError((message) => {
   $('discovery-status').textContent = message;
 });
 window.hcc.onConnectionStatus((status) => {
-  if (!state || state.role !== 'slave') return;
-  const element = $('slave-connection');
-  element.classList.toggle('connected', status.connected);
-  const label = element.querySelector('span:last-child');
-  label.textContent = status.connected ? `Connected to ${state.address}` : status.error || `Reconnecting to ${state.address}…`;
+  renderConnectionStatus(status);
 });
 window.hcc.onAnnouncement((announcement) => {
   const display = $('announcement-display');
@@ -883,6 +900,10 @@ window.hcc.getState().then(async (result) => {
     $('slave-name').textContent = state.name;
     $('slave-startup').checked = state.autoStart;
     show('slave-dashboard');
+    renderConnectionStatus(state.connectionStatus || { connected: false });
+    if (!remoteSessionEventSeen && state.pendingRemoteSession) {
+      showRemoteSessionRequest(state.pendingRemoteSession);
+    }
   } else {
     show('welcome');
   }
